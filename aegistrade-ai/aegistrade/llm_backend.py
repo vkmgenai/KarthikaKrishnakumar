@@ -55,7 +55,7 @@ def model_name(explicit=None,*,backend=None):
     if os.getenv('AEGIS_LLM_MODEL') and backend==configured_backend():return os.environ['AEGIS_LLM_MODEL']
     if backend=='openrouter':return os.getenv('OPENROUTER_MODEL','openai/gpt-4.1-mini')
     if backend=='claude_cli':return os.getenv('AEGIS_CLAUDE_MODEL') or 'claude-default'
-    return 'codex-default'
+    return os.getenv('AEGIS_CODEX_MODEL') or 'gpt-5.6-luna'
 
 
 def _executable(path):

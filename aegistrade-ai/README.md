@@ -23,7 +23,7 @@ One-command local start on macOS/Linux: `bash scripts/start_unix.sh`. Windows: `
 
 Separate v0.35 UI proposal: run `bash scripts/start_redesign_preview.sh`, then open `http://127.0.0.1:8504`. It uses a dedicated preview API on port 8002 and does not replace the port-8501 application.
 
-**GitHub-ready local capstone research application**  
+**GitHub-ready local capstone research application**
 **SIMULATION ONLY — no broker connection, real-money order placement, leverage, or intraday execution.**
 
 AegisTrade is a human-governed multi-agent algorithmic trading research platform. It combines cached NSEPython daily OHLCV (with explicit synthetic test mode), automatic stock screening, EMA/RSI/breakout strategies, a deterministic risk engine, policy retrieval, persistent LangGraph orchestration, a mock order gateway and an audit trail. C1 and C2 research use typed LangGraph state; C2 portfolio runs use an outer checkpointed LangGraph with a native human interrupt. SQLite graph checkpoints coexist with the versioned financial JSON ledger so older runs remain readable. A selectable Codex CLI, OpenRouter or Claude CLI transport provides actual model inference for evidence-grounded specialist research.
@@ -248,6 +248,8 @@ Saved C1/C2 runs made with the earlier prompt cannot be resumed. The corpus now 
 ### Claude CLI transport and provider dropdown (0.28.0)
 
 `aegistrade/llm_backend.py` now supports three transports: `claude_cli` (Claude Code CLI, Claude login), `codex_cli` (ChatGPT login) and `openrouter` (API key). One is active at a time and there is no automatic fallback.
+
+The ChatGPT/Codex adapter defaults to `gpt-5.6-luna` for cost-efficient UI tests. Set `AEGIS_CODEX_MODEL` to another model only after it passes the same development schema, citation and guard checks. `AEGIS_LLM_MODEL`, when non-empty for the startup-selected backend, remains the explicit highest-priority override. Saved runs retain their original provider/model identity and cannot silently change model during resume.
 
 - **Choosing in the dashboard.** The *Strategy Backtests* C2 flow and *AI Agent Experiments* show a **Run AI agents using** dropdown with all three retained adapters: **Claude CLI**, **ChatGPT/Codex CLI**, and **OpenRouter API**. Each is marked ready or not ready. Configure `AEGIS_REVIEWER_TOKEN` in `.env`, then press **Use this provider**. The credential is never displayed. The switch takes effect without a restart and is saved in `data/inference_backend.json`, which holds only the provider name. `AEGIS_LLM_BACKEND` in `.env` remains the start-up default.
 - **Claude setup.** Install Claude Code and run `claude auth login` in Terminal. No API key is used: `ANTHROPIC_API_KEY`, the OpenRouter key and the reviewer token are not passed to the CLI. Optional settings: `AEGIS_CLAUDE_BIN`, `AEGIS_CLAUDE_MODEL`, `AEGIS_CLAUDE_TIMEOUT_SECONDS`, `AEGIS_CLAUDE_HOME`.

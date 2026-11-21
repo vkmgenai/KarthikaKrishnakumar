@@ -24,7 +24,7 @@ def test_configuration_selects_one_transport_without_fallback(monkeypatch):
     monkeypatch.setenv('AEGIS_LLM_BACKEND','codex_cli')
     monkeypatch.setenv('OPENROUTER_MODEL','router-only-model')
     assert isinstance(b.create_client(),b.CodexClient)
-    assert b.model_name()=='codex-default'
+    assert b.model_name()=='gpt-5.6-luna'
     monkeypatch.setenv('AEGIS_LLM_BACKEND','openrouter')
     from aegistrade.llm_research import RouterClient
     assert isinstance(b.create_client(),RouterClient)
