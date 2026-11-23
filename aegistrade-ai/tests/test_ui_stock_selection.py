@@ -24,20 +24,20 @@ def test_ui_keeps_c2_portfolio_and_agent_comparison_separate(monkeypatch,tmp_pat
     monkeypatch.setattr(requests,'get',get);monkeypatch.setattr(requests,'post',post)
     at=AppTest.from_file(Path(__file__).resolve().parents[1]/'app'/'ui.py',default_timeout=30).run()
     assert not at.exception
-    assert at.selectbox(key='aegis_workspace').value=='Market Data'
-    at.selectbox(key='aegis_workspace').select('Strategy Backtests').run()
+    assert at.radio(key='aegis_workspace').value=='Research Universe Setup'
+    at.radio(key='aegis_workspace').set_value('E2E C2 Simulation').run()
     assert not at.exception
     assert not any(x.key=='simulation_engine' for x in at.radio)
     assert any(x.label=='Run C2 backtest' for x in at.button)
     assert not any(x.label=='Run C0 backtest' for x in at.button)
-    at.selectbox(key='aegis_workspace').select('AI Agent Experiments').run()
-    assert at.selectbox(key='aegis_workspace').value=='AI Agent Experiments'
+    at.radio(key='aegis_workspace').set_value('Multi Agent Comparison').run()
+    assert at.radio(key='aegis_workspace').value=='Multi Agent Comparison'
     assert not any(x.label=='Research automatically ranked eligible stocks' for x in at.checkbox)
     assert not any(x.label=='C2 decision scenario' for x in at.radio)
     assert not any('Capstone minimum-bar evidence' in x.label for x in at.expander)
-    assert 'Supervised Trading' not in at.selectbox(key='aegis_workspace').options
-    assert 'Broker Audit' not in at.selectbox(key='aegis_workspace').options
-    at.selectbox(key='aegis_workspace').select('Policy Knowledge').run()
+    assert 'Supervised Trading' not in at.radio(key='aegis_workspace').options
+    assert 'Broker Audit' not in at.radio(key='aegis_workspace').options
+    at.radio(key='aegis_workspace').set_value('Policy Knowledge').run()
     assert not at.exception
     next(x for x in at.button if x.label=='Search policy knowledge').click().run()
     assert not at.exception and at.session_state['aegis_passages']['results']
@@ -62,7 +62,7 @@ def test_ai_experiment_hides_manual_company_preparation_and_advanced_controls(mo
         u=urlsplit(url);sent.append(('POST',u.path));return adapt(client.post(u.path,json=json,headers=headers or {}))
     monkeypatch.setattr(requests,'get',get);monkeypatch.setattr(requests,'post',post)
     at=AppTest.from_file(Path(__file__).resolve().parents[1]/'app'/'ui.py',default_timeout=30).run()
-    at.selectbox(key='aegis_workspace').select('AI Agent Experiments').run()
+    at.radio(key='aegis_workspace').set_value('Multi Agent Comparison').run()
     assert not at.exception
     assert not any(x.label=='Inspect cached company evidence' for x in at.button)
     assert not any(x.label=='Prepare historical company evidence' for x in at.button)
@@ -97,7 +97,7 @@ def test_ui_c2_portfolio_requires_and_sends_paid_rule_consent(monkeypatch,tmp_pa
         u=urlsplit(url);sent.append((u.path,json));return adapt(client.post(u.path,json=json,headers=headers or {}))
     monkeypatch.setattr(requests,'get',get);monkeypatch.setattr(requests,'post',post)
     at=AppTest.from_file(Path(__file__).resolve().parents[1]/'app'/'ui.py',default_timeout=30).run()
-    at.selectbox(key='aegis_workspace').select('Strategy Backtests').run()
+    at.radio(key='aegis_workspace').set_value('E2E C2 Simulation').run()
     assert not any(x.key=='simulation_engine' for x in at.radio)
     assert not any(x.label=='Initial stop loss (% below signal close)' for x in at.number_input)
     assert not any(x.label=='Slippage (basis points per transaction)' for x in at.number_input)
@@ -145,7 +145,7 @@ def test_research_failure_shows_specific_api_reason_and_action(monkeypatch,tmp_p
         return adapt(client.post(urlsplit(url).path,json=json,headers=headers or {}))
     monkeypatch.setattr(requests,'get',get);monkeypatch.setattr(requests,'post',post)
     at=AppTest.from_file(Path(__file__).resolve().parents[1]/'app'/'ui.py',default_timeout=30).run()
-    at.selectbox(key='aegis_workspace').select('AI Agent Experiments').run()
+    at.radio(key='aegis_workspace').set_value('Multi Agent Comparison').run()
     next(x for x in at.checkbox if x.label.startswith('I authorize this run to use the selected')).check()
     next(x for x in at.button if x.label=='Run AI experiment').click().run()
     assert not at.exception

@@ -20,11 +20,11 @@ def test_c1_portfolio_is_hidden_from_new_run_ui_but_evaluation_baseline_remains(
         u=urlsplit(url);return adapt(client.get(u.path+('?' +u.query if u.query else '')))
     monkeypatch.setattr(requests,'get',get)
     at=AppTest.from_file(Path(__file__).resolve().parents[1]/'app'/'ui.py',default_timeout=30).run()
-    at.selectbox(key='aegis_workspace').select('Strategy Backtests').run()
+    at.radio(key='aegis_workspace').set_value('E2E C2 Simulation').run()
     assert not any(x.key=='simulation_engine' for x in at.radio)
     assert not any(x.label=='Stock to compare' for x in at.selectbox)
     assert any(x.label=='Run C2 backtest' for x in at.button)
-    at.selectbox(key='aegis_workspace').select('AI Agent Experiments').run()
+    at.radio(key='aegis_workspace').set_value('Multi Agent Comparison').run()
     experiment=next(x for x in at.selectbox if x.label=='Experiment configuration')
     assert set(experiment.options)=={'All: C0 reference + C1 single agent + C2 multi-agent',
         'C0 — deterministic reference','C1 — single-agent baseline','C2 — multi-agent team'}
@@ -79,7 +79,7 @@ def test_hidden_legacy_c1_does_not_replace_c2_or_technical_ui_state(monkeypatch,
     monkeypatch.setattr(requests,'get',get);monkeypatch.setattr(requests,'post',post)
     at=AppTest.from_file(Path(__file__).resolve().parents[1]/'app'/'ui.py',default_timeout=30)
     at.session_state['simulation_result']=technical;at.run()
-    at.selectbox(key='aegis_workspace').select('Strategy Backtests').run()
+    at.radio(key='aegis_workspace').set_value('E2E C2 Simulation').run()
     assert not at.exception and at.session_state['simulation_result']['run_id']==c2
     assert not any(x.key=='simulation_engine' for x in at.radio)
     assert at.session_state['simulation_result']['run_id']!=technical['run_id']

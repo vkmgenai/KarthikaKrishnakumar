@@ -46,7 +46,7 @@ def test_capstone_ledger_workspace_displays_retained_run(monkeypatch,tmp_path):
         u=urlsplit(url);return adapt(client.get(u.path+('?' +u.query if u.query else '')))
     monkeypatch.setattr(requests,'get',get)
     at=AppTest.from_file(Path(__file__).resolve().parents[1]/'app'/'ui.py',default_timeout=30).run()
-    at.selectbox(key='aegis_workspace').select('Capstone Evaluation').run()
+    at.radio(key='aegis_workspace').set_value('Capstone Evaluation').run()
     assert not at.exception
     assert run_id in at.selectbox(key='capstone_ledger_run').value
     assert any('Synthetic' in warning.value or 'zero-generation' in warning.value for warning in at.warning)

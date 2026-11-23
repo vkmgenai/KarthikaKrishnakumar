@@ -37,10 +37,19 @@ st.markdown(
     div[data-testid="stRadio"] div[role="radiogroup"] label:hover {background:rgba(49, 51, 63, .06);}
     div[class*="st-key-notification_anchor"] {margin-top:0;}
     div[class*="st-key-notification_anchor"] button {position:fixed; top:.7rem; right:6.2rem; z-index:10000001; width:max-content !important; min-width:0; font-size:1rem !important; border:0 !important; background:transparent !important; box-shadow:none !important;}
-    div[class*="st-key-global_universe_selector"] {position:sticky; top:3.25rem; z-index:100; background:var(--background-color); padding:.35rem 0;}
+    div[class*="st-key-global_universe_selector"] {position:sticky; top:3.25rem; z-index:100; background:var(--background-color); padding:.35rem 0; box-sizing:border-box;}
+    div[class*="st-key-global_universe_selector"],
+    div[class*="st-key-global_provider_selector"] {width:calc(133.333% + .57rem); max-width:none; min-width:0; flex:0 0 calc(133.333% + .57rem); margin-left:calc(-33.333% - .57rem);}
+    div[data-testid="stAppViewContainer"]:has(div[class*="st-key-global_provider_selector"]),
+    section.main:has(div[class*="st-key-global_provider_selector"]),
+    div[data-testid="stMainBlockContainer"]:has(div[class*="st-key-global_provider_selector"]),
+    div[data-testid="stColumn"]:has(div[class*="st-key-global_provider_selector"]),
+    div[data-testid="stVerticalBlock"]:has(div[class*="st-key-global_provider_selector"]),
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(div[class*="st-key-global_provider_selector"]) {overflow:visible !important;}
+    div[class*="st-key-global_provider_selector"] {position:relative !important; top:auto; z-index:1; background:var(--background-color); padding:.55rem .8rem; border:1px solid rgba(49, 51, 63, .2); border-radius:.75rem; box-sizing:border-box; align-self:flex-start;}
     div[class*="st-key-simulation_notice"] {margin-top:.5rem;}
     div[class*="st-key-simulation_notice"] p {font-size:.82rem; line-height:1.35;}
-    div[class*="st-key-workspace_compat"], div[class*="st-key-prepare_compat"] {display:none;}
+    div[class*="st-key-saved_simulation_section"] details summary {font-size:calc(1rem + 10pt) !important;}
     </style>""",
     unsafe_allow_html=True,
 )
@@ -53,21 +62,12 @@ from app.backend_compat import compatible_backend,UI_API_CONTRACT
 API = os.getenv("AEGIS_API_URL", "http://127.0.0.1:8000").rstrip("/")
 PAGES = (
     "Research Universe Setup",
-    "Strategy Backtests",
-    "AI Agent Experiments",
+    "E2E C2 Simulation",
+    "Multi Agent Comparison",
     "Capstone Evaluation",
     "Policy Knowledge",
     "Learning & Lessons",
 )
-COMPAT_PAGES = ("Market Data",) + PAGES[1:]
-PAGE_FROM_COMPAT = {"Market Data": "Research Universe Setup", **{page: page for page in PAGES[1:]}}
-COMPAT_FROM_PAGE = {page: compat for compat, page in PAGE_FROM_COMPAT.items()}
-
-
-def _workspace_from_navigation():
-    """Keep visible navigation and retained UI automation hooks in sync."""
-    selected = st.session_state.get("aegis_workspace_nav", PAGES[0])
-    st.session_state["aegis_workspace"] = COMPAT_FROM_PAGE.get(selected, "Market Data")
 
 
 def get(path: str, timeout: int = 60):
@@ -166,7 +166,7 @@ def metric_value(value, suffix: str = "") -> str:
 
 @st.fragment(run_every="15s")
 def notification_bell(workspace_key: str):
-    """Read-only local alert inbox; approvals remain on Strategy Backtests."""
+    """Read-only local alert inbox; approvals remain on E2E C2 Simulation."""
     try:inbox=get('/simulation/c2/notifications',timeout=8)
     except Exception:return
     alerts=inbox.get('notifications',[]);ids={x['notification_id'] for x in alerts}
@@ -191,19 +191,19 @@ def notification_bell(workspace_key: str):
                 st.session_state['portfolio_job_C2_next']=alert['run_id']
                 st.session_state['portfolio_new_session_C2']=False
                 st.session_state['strategy_backtest_view']='portfolio'
-                st.session_state[workspace_key]='Strategy Backtests'
+                st.session_state[workspace_key]='E2E C2 Simulation'
                 st.rerun()
 
 
 if st.session_state.pop('open_research_workspace',False):
-    st.session_state['aegis_workspace']='AI Agent Experiments'
+    st.session_state['aegis_workspace']='Multi Agent Comparison'
     params=st.session_state.get('selection_research_settings',{})
     if params:
         from datetime import date as research_date
         st.session_state['ai_eval_start']=research_date.fromisoformat(params['start'])
         st.session_state['ai_eval_end']=research_date.fromisoformat(params['end'])
 if st.session_state.pop('open_supervised_workspace',False):
-    st.session_state['aegis_workspace']='AI Agent Experiments'
+    st.session_state['aegis_workspace']='Multi Agent Comparison'
 
 reviewer_token = os.getenv('AEGIS_REVIEWER_TOKEN','')
 nav_column, content_column = st.columns([1.5, 4.5], gap="large")
@@ -213,16 +213,22 @@ with nav_column:
             st.info("SIMULATION ONLY — No live broker connection.")
         else:
             st.warning("SIMULATION ONLY — No live broker connection.\n\nSet AEGIS_REVIEWER_TOKEN in the private .env and restart to enable reviewer actions. The secret is intentionally not entered or displayed in the UI.")
-    st.markdown('<div style="height: .25rem;"></div>' if not reviewer_token else '<div style="height: 11rem;"></div>', unsafe_allow_html=True)
-    if st.session_state.get('aegis_workspace') in {'Market Data & Overview','Research Universe Setup'}:
-        st.session_state['aegis_workspace']='Market Data'
-    with st.container(key='workspace_compat'):
-        compatible_page = st.selectbox("Workspace", COMPAT_PAGES, key="aegis_workspace", label_visibility="collapsed")
-    desired_page = PAGE_FROM_COMPAT.get(compatible_page, PAGES[0])
-    if st.session_state.get('aegis_workspace_nav') != desired_page:
-        st.session_state['aegis_workspace_nav'] = desired_page
-    st.radio("Workspace", PAGES, key="aegis_workspace_nav", label_visibility="collapsed", on_change=_workspace_from_navigation)
-    page = desired_page
+    if st.session_state.get('aegis_workspace')=='Market Data & Overview':
+        st.session_state['aegis_workspace']='Research Universe Setup'
+    # Preserve the current selection across the workspace rename during hot reload.
+    existing_workspace=st.session_state.get('aegis_workspace') or PAGES[0]
+    st.session_state['aegis_workspace'] = {
+        'Strategy Backtests': 'E2E C2 Simulation',
+        'AI Agent Experiments': 'Multi Agent Comparison',
+    }.get(existing_workspace,existing_workspace)
+    # The universe setup heading is rendered before the shared provider card,
+    # so give that workspace extra room to keep navigation clear of the banner.
+    current_page = st.session_state.get('aegis_workspace', PAGES[0])
+    nav_spacer = '37rem' if not reviewer_token else '41rem'
+    if current_page != 'Research Universe Setup':
+        nav_spacer = '27rem' if not reviewer_token else '29rem'
+    st.markdown(f'<div style="height: {nav_spacer};"></div>', unsafe_allow_html=True)
+    page = st.radio("Workspace", PAGES, key="aegis_workspace", label_visibility="collapsed")
 
 with content_column:
     title_column,bell_column=st.columns([10,2],vertical_alignment='top')
@@ -257,12 +263,7 @@ with content_column:
             by_id={item['id']:item for item in profiles}
             active=next((item['id'] for item in profiles if item['active']),'nifty20')
             with st.container(key='global_universe_selector'):
-                if page == 'Research Universe Setup':
-                    chosen=st.selectbox('Selected Universe',list(by_id),index=list(by_id).index(active),format_func=lambda key:by_id[key]['name'],key='market_universe_choice')
-                else:
-                    names={item['name']:item['id'] for item in profiles}
-                    selected_name=st.selectbox('Selected Universe',list(names),index=list(names).index(by_id[active]['name']),key='global_universe_choice')
-                    chosen=names[selected_name]
+                chosen=st.selectbox('Selected Universe',list(by_id),index=list(by_id).index(active),format_func=lambda key:by_id[key]['name'],key='market_universe_choice')
             selected_universe=by_id[chosen]
             dataset=get('/market/dataset?universe_id='+chosen)
         except Exception as exc:fail('Could not load research universes.',exc);st.stop()
@@ -318,6 +319,10 @@ with content_column:
         st.caption(PROVIDER_NOTES[chosen]+' A saved C1 or C2 run stays tied to the provider it started on: switch back to resume it, or start a new run.')
         return active
 
+    # Keep the inference provider visible in one shared, sticky location below the universe selector.
+    with st.container(key='global_provider_selector'):
+        provider_selector('global')
+
 
     if page == "Research Universe Setup":
         if health.get('universe_switching_supported'):
@@ -343,8 +348,6 @@ with content_column:
                 start=st.date_input('Dataset evaluation start',value=starting,key='dataset_start_'+chosen)
                 end=st.date_input('Dataset evaluation end',value=ending,key='dataset_end_'+chosen)
                 working=bool(preparation and preparation.get('worker_active'))
-                with st.container(key='prepare_compat'):
-                    st.button('Prepare selected universe',key='prepare_selected_universe_compat',disabled=not bool(reviewer_token) or working)
                 download_col,_=st.columns([1,1])
                 with download_col:
                     prepare_clicked=st.button('Download Universe',key='prepare_selected_universe',disabled=not bool(reviewer_token) or working)
@@ -380,8 +383,7 @@ with content_column:
             _,activate_col,csv_col=st.columns([1.5,1.5,2])
             if ready and not is_active:
                 with activate_col:
-                    acknowledged=st.checkbox('Use this provisional research dataset with the displayed limitations understood',key='acknowledge_dataset_'+str(chosen))
-                    if st.button('Use downloaded NSE data',disabled=not (bool(reviewer_token) and acknowledged)):
+                    if st.button('Use downloaded NSE data',disabled=not bool(reviewer_token)):
                         try:
                             payload={'acknowledge_provisional_data':True}
                             if chosen:payload['universe_id']=chosen
@@ -460,17 +462,69 @@ with content_column:
                     st.markdown("**EMA20 / EMA50:** moving averages used to identify directional trends. **RSI14:** momentum indicator that can support mean-reversion signals. **ATR14:** typical price range used in stop-loss calculations. **ADX14:** trend strength indicator. An indicator alone is not a trade instruction.")
         with st.expander("How the AegisTrade workflow connects these parts", expanded=True):
             st.markdown("**Daily market data** → **Automatic stock ranking** → **Completed C2 research + critic/code checks** → **Code-sized order** → **Human approval** → **Final freshness/risk checks** → **Simulated broker + audit**")
-            st.info("Next: run Strategy Backtests, inspect the stock-selection audit, then send selected candidates through C2. AI Agent Experiments run to completion without pausing. Human intervention is available only in a C2 portfolio run in Strategy Backtests with HUMAN_EVIDENCE_OVERRIDE enabled.")
+            st.info("Next: run E2E C2 Simulation, inspect the stock-selection audit, then send selected candidates through C2. Multi Agent Comparison runs to completion without pausing. Human intervention is available only in a C2 portfolio run in E2E C2 Simulation with HUMAN_EVIDENCE_OVERRIDE enabled.")
 
-    elif page == "Strategy Backtests":
-        heading("C2 historical portfolio", "Run the end-to-end multi-agent portfolio simulation with dated evidence, deterministic financial controls and optional human evidence overrides.")
+    elif page == "E2E C2 Simulation":
+        heading("Complete C2-only Historical Simulation", "Run the end-to-end multi-agent portfolio simulation with dated evidence, deterministic financial controls and optional human evidence overrides.")
         is_c2=True
         is_ai=True
-        if is_ai:
-            with st.container(border=True):provider_selector('backtest')
         flow_label='C2'
         view_flow=flow_label if is_ai else 'TECHNICAL'
         new_session_key='portfolio_new_session_'+view_flow
+        from datetime import date, timedelta
+        first = date.fromisoformat(universe.get("provenance",{}).get("requested_start") or universe["first_date"])
+        last = date.fromisoformat(universe["last_date"])
+        selected_book=None
+        human_override_mode=False
+        lesson_choices={'No reviewed lesson memory':None}
+        if is_c2 and health.get('portfolio_memory_supported'):
+            try:
+                books=get('/portfolio-lessons').get('versions',[])
+                lesson_choices.update({f"{b['created_at'][:19]} | {b['lesson_count']} lessons | trained through {b['trained_through']} | {b['id'][:8]}":b for b in books})
+            except Exception as exc:fail('Could not load portfolio lesson versions.',exc)
+        # Fixed capstone policy: these constants remain in the submitted payload and
+        # saved ledger, but are deliberately not tunable in the demonstration UI.
+        risk_pct=1.0; automatic_selection=True; sim_mode='ROUTER'; slippage_bps=10.0
+        stop_enabled=True; stop_method='ATR distance'; initial_atr=2.0; initial_percent=5.0
+        take_profit=8.0; trailing_enabled=True; trailing_multiple=2.0
+        smc_reentry_enabled=True; smc_reentry_window=10
+        breakout_risk=.5; breakout_method='ATR distance'; breakout_atr=2.5
+        breakout_percent=5.; breakout_trail=2.5; breakout_activation=1.; breakout_reentry=True
+        screen_count=3; review_every=5; development_memory=False
+        with st.container(border=True):
+            st.markdown("#### Run settings")
+            with st.form("capital_simulation_form"):
+                c1,c2=st.columns(2)
+                with c1:
+                    capital=st.number_input("Initial capital (₹)",min_value=1000.0,max_value=100000000.0,value=200000.0,step=10000.0)
+                with c2:
+                    start_date=st.date_input("Simulation start",value=first,min_value=first,max_value=last)
+                    end_date=st.date_input("Simulation end",value=last,min_value=first,max_value=last)
+                if is_ai:
+                    max_calls=st.number_input('Total inference allowance (requests or CLI invocations)',min_value=8,max_value=2400,value=48,step=8)
+                    if is_c2 and health.get('portfolio_memory_supported'):
+                        selected_book=lesson_choices[st.selectbox('Frozen portfolio lesson version',list(lesson_choices))]
+                        st.caption('Leave this off for the standard demo. Select a frozen version only for the documented memory-on evaluation.')
+                    if is_c2:
+                        human_override_mode=st.checkbox('Enable HUMAN_EVIDENCE_OVERRIDE study',value=False,
+                            help='Pauses only evidence-insufficient technical BUY/SELL blocks. Stops, targets and hard safety blocks cannot be overridden.')
+                    if selected_book:
+                        development_memory=st.checkbox('This is a development replay whose dates may overlap lesson training',value=False)
+                        st.caption('Pinned lesson version: '+selected_book['sha256']+' · trained through '+selected_book['trained_through'])
+                    c2_consent=st.checkbox('I authorize external inference for this historical portfolio, up to the displayed allowance',value=False)
+                approve_rules=st.checkbox("I approve these stock-selection, risk and cost assumptions for automatic historical replay",value=False)
+                run_sim=st.form_submit_button("Run C2 backtest" if is_ai else "Run C0 backtest",type="primary",use_container_width=True)
+            with st.expander('Fixed, reproducible simulation policy',expanded=False):
+                st.markdown('''
+    - ROUTER selects among EMA trend, EMA pullback, RSI reversion, breakout and SMC.
+    - Normal risk budget: **1% per trade**; breakout risk budget: **0.5%**.
+    - Protective stop: **2× ATR14**; breakout stop: **2.5× ATR14**.
+    - Trailing stop: **2× ATR14**; breakout trail: **2.5× ATR14 after 1R**.
+    - Net take-profit target: **8%**; one confirmed stopped-setup recovery within **10 sessions**.
+    - Slippage: **10 bps per transaction** plus fixed modeled NSE delivery charges.
+    - C2 screens up to **3 candidates per session** and reviews holdings every **5 sessions**.
+    ''')
+                st.caption('These assumptions are recorded in every result and fixed to prevent post-hoc tuning of the C2 portfolio demonstration.')
         if is_ai and st.button('Start a new '+flow_label+' session',help='Clears the displayed selection only. Saved runs remain available below and no model call is made.'):
             results=dict(st.session_state.get('portfolio_results',{}));results.pop(view_flow,None)
             st.session_state['portfolio_results']=results
@@ -482,6 +536,7 @@ with content_column:
         except Exception as exc:
             current=st.session_state.get('portfolio_results',{}).get(view_flow)
             fail('Could not restore the selected flow. Use its saved-run controls below.',exc)
+        result=st.session_state.get("portfolio_results",{}).get(view_flow)
         if is_ai:
             prefix='/simulation/'+flow_label.lower()
             def load_ai_job(value):
@@ -490,7 +545,7 @@ with content_column:
                 return remember_result(st.session_state,loaded)
             st.caption('Technical shortlist → dated RAG/web evidence → market specialist → strategy specialist → independent critic → code checks → later-open fill')
             with st.container(border=True):
-                st.subheader(flow_label+' live run progress')
+                st.subheader('Current '+flow_label+' Live Run Progress')
                 if current:render_c2_progress(current,get)
                 else:
                     st.progress(0,text='No '+flow_label+' run selected')
@@ -522,62 +577,45 @@ with content_column:
                     if c_pause.button('Pause '+flow_label+' portfolio',disabled=not bool(job_id and reviewer_token)):
                         try:load_ai_job(job_id);post(prefix+'/pause/'+job_id,{},reviewer_token);st.info('Pause requested at the next safe boundary.')
                         except Exception as exc:fail('Pause request failed.',exc)
-        st.caption('This page is the end-to-end C2 portfolio demonstration. The controlled C0/C1/C2 architecture comparison belongs only in AI Agent Experiments. No live order is placed.')
+                if result and 'model_usage' in result and result.get('research_flow','C2')=='C2':
+                    st.markdown('#### Results — C2 historical portfolio')
+                    pending_override=result.get('pending_human_override')
+                    if pending_override:
+                        if pending_override.get('review_trigger')=='LINKED_POSITION_EXIT':
+                            st.warning('C2 recommends SELL for a position opened through HUMAN_EVIDENCE_OVERRIDE. Confirm the linked exit or keep holding; protective code exits never wait.')
+                        else:
+                            st.warning('C2 blocked a technically positive '+pending_override['proposed_action']+' because evidence is insufficient. The original C2 decision remains BLOCKED.')
+                        with st.container(border=True):
+                            st.markdown('#### HUMAN_EVIDENCE_OVERRIDE review')
+                            st.write('**'+pending_override['symbol']+' · '+pending_override['proposed_action']+' · '+str(pending_override.get('technical_strategy'))+'**')
+                            price_columns=st.columns(3 if pending_override.get('entry_price') is not None else 1)
+                            signal_price=pending_override.get('signal_close_price')
+                            price_columns[0].metric('Signal-date close',f"₹{float(signal_price):,.2f}" if signal_price is not None else 'Not recorded')
+                            if pending_override.get('entry_price') is not None:
+                                price_columns[1].metric('Position entry price',f"₹{float(pending_override['entry_price']):,.2f}")
+                                change=pending_override.get('gross_position_return_pct_at_signal')
+                                price_columns[2].metric('Change since entry',f"{float(change):+.2f}%" if change is not None else 'Not recorded')
+                                gross=pending_override.get('gross_position_pnl_at_signal')
+                                st.caption('Held quantity: '+str(pending_override.get('quantity'))+' · Gross mark-to-market at signal close: '+(f"₹{float(gross):+,.2f}" if gross is not None else 'not recorded')+'. Actual later-open execution, fees and slippage can change realized P&L.')
+                            else:
+                                st.caption('This is the completed signal-date close, not the later-open simulated BUY fill price.')
+                            st.write(pending_override['blocking_reason'])
+                            override_choices=['KEEP_HOLDING','APPROVE_EXIT'] if pending_override.get('review_trigger')=='LINKED_POSITION_EXIT' else ['KEEP_BLOCKED','APPROVE_OVERRIDE']
+                            override_display=st.radio('Human intervention',override_choices,horizontal=True,key='portfolio_override_decision')
+                            override_decision={'KEEP_HOLDING':'KEEP_BLOCKED','APPROVE_EXIT':'APPROVE_OVERRIDE'}.get(override_display,override_display)
+                            override_reviewer=st.text_input('Reviewer name or initials',key='portfolio_override_reviewer')
+                            override_reason=st.text_input('Override rationale',key='portfolio_override_reason')
+                            st.caption('Protective stop, trailing stop and take-profit exits remain automatic. An approved BUY is linked to all later reviews and its eventual exit.')
+                            if st.button('Record HUMAN_EVIDENCE_OVERRIDE decision',type='primary',disabled=not bool(reviewer_token and len(override_reviewer.strip())>=2 and len(override_reason.strip())>=3)):
+                                try:
+                                    updated=post('/simulation/c2/human-override/'+result['run_id'],{'override_id':pending_override['override_id'],'decision':override_decision,
+                                        'reviewer':override_reviewer,'rationale':override_reason},reviewer_token)
+                                    remember_result(st.session_state,updated);st.rerun()
+                                except Exception as exc:fail('Human evidence override could not be recorded.',exc)
+        st.caption('This page is the end-to-end C2 portfolio demonstration. The controlled C0/C1/C2 architecture comparison belongs only in Multi Agent Comparison. No live order is placed.')
         if is_ai:
             inf=health.get('inference',{})
             st.caption('Long C2 periods consume provider allowance. Start with a short window; paused runs can be resumed from the progress panel.')
-        from datetime import date, timedelta
-        first = date.fromisoformat(universe.get("provenance",{}).get("requested_start") or universe["first_date"])
-        last = date.fromisoformat(universe["last_date"])
-        selected_book=None
-        human_override_mode=False
-        if is_c2:
-            with st.expander('Optional evaluation controls',expanded=False):
-                if health.get('portfolio_memory_supported'):
-                    try:
-                        books=get('/portfolio-lessons').get('versions',[])
-                        choices={'No reviewed lesson memory':None,**{f"{b['created_at'][:19]} | {b['lesson_count']} lessons | trained through {b['trained_through']} | {b['id'][:8]}":b for b in books}}
-                        selected_book=choices[st.selectbox('Frozen portfolio lesson version',list(choices))]
-                        st.caption('Leave this off for the standard demo. Select a frozen version only for the documented memory-on evaluation.')
-                    except Exception as exc:fail('Could not load portfolio lesson versions.',exc)
-                human_override_mode=st.checkbox('Enable HUMAN_EVIDENCE_OVERRIDE study',value=False,
-                    help='Pauses only evidence-insufficient technical BUY/SELL blocks. Stops, targets and hard safety blocks cannot be overridden.')
-        # Fixed capstone policy: these constants remain in the submitted payload and
-        # saved ledger, but are deliberately not tunable in the demonstration UI.
-        risk_pct=1.0; automatic_selection=True; sim_mode='ROUTER'; slippage_bps=10.0
-        stop_enabled=True; stop_method='ATR distance'; initial_atr=2.0; initial_percent=5.0
-        take_profit=8.0; trailing_enabled=True; trailing_multiple=2.0
-        smc_reentry_enabled=True; smc_reentry_window=10
-        breakout_risk=.5; breakout_method='ATR distance'; breakout_atr=2.5
-        breakout_percent=5.; breakout_trail=2.5; breakout_activation=1.; breakout_reentry=True
-        screen_count=3; review_every=5; development_memory=False
-        with st.expander('Fixed, reproducible simulation policy',expanded=False):
-            st.markdown('''
-    - ROUTER selects among EMA trend, EMA pullback, RSI reversion, breakout and SMC.
-    - Normal risk budget: **1% per trade**; breakout risk budget: **0.5%**.
-    - Protective stop: **2× ATR14**; breakout stop: **2.5× ATR14**.
-    - Trailing stop: **2× ATR14**; breakout trail: **2.5× ATR14 after 1R**.
-    - Net take-profit target: **8%**; one confirmed stopped-setup recovery within **10 sessions**.
-    - Slippage: **10 bps per transaction** plus fixed modeled NSE delivery charges.
-    - C2 screens up to **3 candidates per session** and reviews holdings every **5 sessions**.
-    ''')
-            st.caption('These assumptions are recorded in every result and fixed to prevent post-hoc tuning of the C2 portfolio demonstration.')
-        with st.form("capital_simulation_form"):
-            st.markdown("#### Run settings")
-            c1,c2=st.columns(2)
-            with c1:
-                capital=st.number_input("Initial capital (₹)",min_value=1000.0,max_value=100000000.0,value=200000.0,step=10000.0)
-            with c2:
-                start_date=st.date_input("Simulation start",value=first,min_value=first,max_value=last)
-                end_date=st.date_input("Simulation end",value=last,min_value=first,max_value=last)
-            if is_ai:
-                max_calls=st.number_input('Total inference allowance (requests or CLI invocations)',min_value=8,max_value=2400,value=48,step=8)
-                if selected_book:
-                    development_memory=st.checkbox('This is a development replay whose dates may overlap lesson training',value=False)
-                    st.caption('Pinned lesson version: '+selected_book['sha256']+' · trained through '+selected_book['trained_through'])
-                c2_consent=st.checkbox('I authorize external inference for this historical portfolio, up to the displayed allowance',value=False)
-            approve_rules=st.checkbox("I approve these stock-selection, risk and cost assumptions for automatic historical replay",value=False)
-            run_sim=st.form_submit_button("Run C2 backtest" if is_ai else "Run C0 backtest",type="primary",use_container_width=True)
         if run_sim:
             if not approve_rules:st.error("Approve the displayed replay assumptions before running the historical simulation.")
             elif smc_reentry_enabled and not health.get('smc_reentry_supported',False):st.error('Restart API/dashboard to load SMC recovery support before starting this run.')
@@ -609,8 +647,8 @@ with content_column:
                         st.success("C0 Technical baseline completed and saved.")
                 except Exception as exc:
                     fail("Portfolio simulation failed. Try a longer date interval (at least 45 sessions).",exc)
-        result=st.session_state.get("portfolio_results",{}).get(view_flow)
-        with st.expander("Open a previously saved simulation"):
+        with st.container(key='saved_simulation_section'):
+          with st.expander("Open a previously saved simulation"):
             try:
                 previous=get("/simulation/recent").get("runs",[])
                 if previous:
@@ -636,11 +674,12 @@ with content_column:
                 with st.expander('Initial stop-loss settings'):st.json(result['initial_stop_loss'])
             c2_result='model_usage' in result
             result_flow=result.get('research_flow','C2')
-            st.markdown('#### Results — '+result_flow+' historical portfolio' if c2_result else '#### Results — C0 Technical baseline')
+            if not (c2_result and result_flow=='C2'):
+                st.markdown('#### Results — '+result_flow+' historical portfolio' if c2_result else '#### Results — C0 Technical baseline')
             if c2_result and result_flow=='C1':st.caption('Evidence-first single-agent research, followed by code SMC checks. No independent LLM critic. NO_SMC_SIGNAL means evidence passed but price structure did not qualify.')
             if c2_result:
                 pending_override=result.get('pending_human_override')
-                if pending_override:
+                if pending_override and result_flow!='C2':
                     if pending_override.get('review_trigger')=='LINKED_POSITION_EXIT':
                         st.warning('C2 recommends SELL for a position opened through HUMAN_EVIDENCE_OVERRIDE. Confirm the linked exit or keep holding; protective code exits never wait.')
                     else:
@@ -803,19 +842,12 @@ with content_column:
         with st.expander("How should I interpret the backtest?",expanded=True):
             st.markdown("**Ending portfolio:** cash plus marked-to-market shares. **Total return:** percent change from starting capital. **Maximum drawdown:** worst peak-to-trough portfolio fall. **Sharpe:** ratio based on historical daily returns. **Fees/slippage:** reduce simulated outcomes. **Limitations:** no real fills, no live broker, no forecast of future profits. Use out-of-sample real data before making academic performance claims.")
 
-    elif page == "AI Agent Experiments":
-        heading("Single-agent versus multi-agent experiments", "C1 is one agent with the complete shared tool set. C2 is a supervisor coordinating market, strategy and critic specialists through typed hand-offs. C0 is a secondary deterministic reference. No live trades are placed.")
-        st.info("This is the guideline-required C1 single-agent versus C2 multi-agent comparison. Both receive identical cases, model, dated evidence, available read tools and case-level budget. Human-in-the-loop remains in the C2 portfolio workspace.")
-        with st.container(border=True):
-            a,b=st.columns(2)
-            inference=health.get("inference",{})
-            a.metric("Inference provider", PROVIDER_LABELS.get(inference.get("backend","openrouter"),inference.get("backend","openrouter")).split(" (")[0])
-            b.metric("Inference enabled and ready", "Yes" if health.get("llm_experiments_enabled") else "No")
-            provider_selector('experiments')
-            if not health.get("llm_experiments_enabled"):
-                st.caption("To activate C1/C2: choose a provider above that shows ready (Claude: run claude auth login in Terminal; ChatGPT: run codex login; OpenRouter: set OPENROUTER_API_KEY in .env), set AEGIS_ENABLE_LLM_EXPERIMENTS=true in .env, then restart the API. Never paste account credentials into this page.")
+    elif page == "Multi Agent Comparison":
+        heading("Single-agent versus multi-agent experiments", "C0 is a secondary deterministic reference. C1 is one agent with the complete shared tool set. C2 is a supervisor coordinating market, strategy and critic specialists through typed hand-offs. No live trades are placed.")
+        if not health.get("llm_experiments_enabled"):
+            st.caption("To activate C1/C2: choose a provider above that shows ready (Claude: run claude auth login in Terminal; ChatGPT: run codex login; OpenRouter: set OPENROUTER_API_KEY in .env), set AEGIS_ENABLE_LLM_EXPERIMENTS=true in .env, then restart the API. Never paste account credentials into this page.")
         from datetime import date, timedelta
-        if False:  # Legacy single-stock widgets are hidden; the live comparison is in Strategy Backtests.
+        if False:  # Legacy single-stock widgets are hidden; the live comparison is in E2E C2 Simulation.
             st.markdown('### Single-stock C0 / C2 portfolio comparison')
             st.caption('Runs one stock over one historical window. C0 is the deterministic four-strategy ROUTER; C2 adds dated research, the market/strategy/critic team and SMC. Both share capital, costs, target and stop settings.')
             comparison=st.session_state.get('portfolio_comparison_result')
@@ -1015,7 +1047,7 @@ with content_column:
                 with st.expander('C2 evidence-gate diagnostics',expanded=False):
                     render_table([{'case_id':x.get('case_id'),'reason':x.get('human_review_gate_error')} for x in review_gate_failures],
                                  'These diagnostics explain model/evidence exclusions; they do not create a second approval workflow.',height=180)
-            st.caption('Human intervention is tested only inside Strategy Backtests with HUMAN_EVIDENCE_OVERRIDE. It reuses the completed C2 research and pauses eligible evidence-blocked BUY/SELL cases without making another research call.')
+            st.caption('Human intervention is tested only inside E2E C2 Simulation with HUMAN_EVIDENCE_OVERRIDE. It reuses the completed C2 research and pauses eligible evidence-blocked BUY/SELL cases without making another research call.')
             st.download_button("Download research results JSON",json.dumps(experiment,indent=2),file_name=f"aegistrade_agents_{experiment['run_id'][:8]}.json",mime="application/json")
         with st.expander('Human C2 decisions and simulated-action audit',expanded=False):
             try:
@@ -1105,7 +1137,7 @@ with content_column:
             capital_ref=st.number_input("Reference capital for this supervised proposal (₹)",min_value=1000.0,max_value=100000000.0,
                                         value=float(st.session_state.get("simulation_result",{}).get("settings",{}).get("initial_capital",100000.0)),step=10000.0,key="trade_capital_reference")
             link=st.session_state.get('linked_research')
-            if not link:st.info("Complete C2 in AI Agent Experiments, then select Use this C2 case in Supervised Trading. Approval is unavailable until research passes.")
+            if not link:st.info("Complete C2 in Multi Agent Comparison, then select Use this C2 case in Supervised Trading. Approval is unavailable until research passes.")
             if link:st.info(f"Linked case: {link['research_case_id']}. Code will recheck the snapshot and entry signal before proposing an order.")
             stale = st.checkbox("Inject stale quote (expect rejection)", key="trade_stale")
             timeout = st.checkbox("Inject timeout after simulated commit (expect reconciliation)", key="trade_timeout")
@@ -1253,7 +1285,7 @@ with content_column:
             if decision_reviews:
                 render_table([{k:r.get(k) for k in ('created_utc','reviewer','symbol','signal_date','strategy','action','decision','holding_return_pct','outcome_assessment','lesson_candidate_status')} for r in reversed(decision_reviews)],
                              'Eligible rows may inform a future conditional lesson only after human review. They are never learned automatically.',height=260)
-            else:st.info('No C2 human decisions have been recorded yet. Review an actionable C2 result in AI Agent Experiments first.')
+            else:st.info('No C2 human decisions have been recorded yet. Review an actionable C2 result in Multi Agent Comparison first.')
         except Exception as exc:fail('Unable to load C2 human-decision outcomes.',exc)
         st.divider()
         heading("Portfolio lesson memory", "Completed portfolio → dated source review → accepted conditional lesson → immutable version → selected future C2 run. No generation calls for this workflow.")
@@ -1296,7 +1328,7 @@ with content_column:
                 if st.button('Freeze portfolio lesson version',disabled=not bool(reviewer_token) or not freeze_ids):
                     post('/portfolio-lessons/freeze',{'candidate_ids':freeze_ids},reviewer_token);st.rerun()
             else:st.info('No portfolio lesson candidates yet. Draft from a completed run above; no candidate is automatically accepted.')
-            if memory.get('versions'):render_table(memory['versions'],'Versions are immutable. Select one in Strategy Backtests before creating a new C2 run.',height=220)
+            if memory.get('versions'):render_table(memory['versions'],'Versions are immutable. Select one in E2E C2 Simulation before creating a new C2 run.',height=220)
         except Exception as exc:fail('Portfolio lesson workflow failed.',exc)
         st.divider()
         heading("Reviewed lessons", "Propose Reflexion lessons on development cases, review them as a human and freeze the playbook before held-out evaluation.")
