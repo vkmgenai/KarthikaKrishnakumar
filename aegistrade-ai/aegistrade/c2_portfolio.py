@@ -846,10 +846,13 @@ def status(run_id):
 def _apply_human_review(run_id,pending,override_id,decision,reviewer,rationale):
     if pending.get('override_id')!=override_id:raise ValueError('Override ID does not match the pending decision')
     if decision not in {'APPROVE_OVERRIDE','KEEP_BLOCKED'}:raise ValueError('Decision must be APPROVE_OVERRIDE or KEEP_BLOCKED')
-    if len(reviewer.strip())<2 or len(rationale.strip())<3:raise ValueError('Reviewer and rationale are required')
+    reviewer=reviewer.strip();rationale=rationale.strip()
+    if decision=='APPROVE_OVERRIDE' and (len(reviewer)<2 or len(rationale)<3):
+        raise ValueError('Reviewer and rationale are required to approve an evidence override')
     state=load(run_id)
     event={k:v for k,v in pending.items() if k!='proposed_order'}
-    event.update(event='HUMAN_DECISION',decision=decision,reviewer=reviewer.strip(),rationale=rationale.strip(),decided_utc=now())
+    event.update(event='HUMAN_DECISION',decision=decision,reviewer=reviewer or None,rationale=rationale or None,
+                 decision_basis='HUMAN_EVIDENCE_OVERRIDE' if decision=='APPROVE_OVERRIDE' else 'ACCEPTED_ORIGINAL_C2_BLOCK',decided_utc=now())
     state.setdefault('human_override_ledger',[]).append(event)
     if decision=='APPROVE_OVERRIDE':
         order=dict(pending['proposed_order']);order['human_override_id']=override_id

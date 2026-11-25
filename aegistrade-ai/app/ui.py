@@ -105,6 +105,93 @@ def render_table(records, caption: str = "", height: int = 320):
         st.caption(caption)
 
 
+def _flat_rows(value, prefix=''):
+    """Turn saved settings into readable key/value rows without exposing raw JSON."""
+    rows=[]
+    if isinstance(value,dict):
+        for key,item in value.items():
+            label=(prefix+' · ' if prefix else '')+str(key).replace('_',' ').title()
+            if isinstance(item,dict):rows.extend(_flat_rows(item,label))
+            elif isinstance(item,list):rows.append({'Setting':label,'Value':str(len(item))+' recorded items'})
+            elif item is not None:rows.append({'Setting':label,'Value':str(item)})
+    return rows
+
+
+def render_pnl_contribution(metrics):
+    """Render signed attribution for normal C2 and human-override positions."""
+    if metrics.empty or 'mode' not in metrics.columns:return
+    c2=metrics[metrics['mode']=='C2']
+    if c2.empty:return
+    row=c2.iloc[0]
+    realized=float(row.get('realized_pnl') or 0);unrealized=float(row.get('unrealized_pnl') or 0)
+    total=realized+unrealized
+    override_realized=float(row.get('human_override_realized_pnl') or 0)
+    override_unrealized=float(row.get('human_override_unrealized_pnl') or 0)
+    override=override_realized+override_unrealized;normal=total-override
+    st.markdown('#### C2 P&L contribution')
+    a,b,c=st.columns(3)
+    a.metric('Normal C2 contribution',f'₹{normal:,.2f}',f'{100*normal/float(row["initial_capital"]):+.2f}% of initial capital')
+    b.metric('Human-override contribution',f'₹{override:,.2f}',f'{100*override/float(row["initial_capital"]):+.2f}% of initial capital')
+    c.metric('Combined C2 profit',f'₹{total:,.2f}',f'{float(row.get("total_return_pct") or 0):+.2f}% total return')
+    import matplotlib.pyplot as plt
+    fig,ax=plt.subplots(figsize=(8.5,3.6));fig.patch.set_alpha(0);ax.set_facecolor('none')
+    colors=['#2563eb','#f59e0b']
+    if normal>=0 and override>=0 and total>0:
+        ax.pie([normal,override],labels=['Normal C2','Human override'],colors=colors,startangle=90,counterclock=False,
+               autopct=lambda p:f'{p:.1f}%',pctdistance=.78,wedgeprops={'width':.38,'edgecolor':'white','linewidth':3},
+               textprops={'fontsize':10})
+        ax.text(0,0.08,'Combined C2 P&L',ha='center',va='center',fontsize=10,color='#64748b')
+        ax.text(0,-0.10,f'₹{total:,.2f}',ha='center',va='center',fontsize=15,fontweight='bold',color='#13233f')
+        ax.axis('equal')
+    else:
+        values=[normal,override];bars=ax.barh(['Normal C2','Human override'],values,color=colors,height=.48)
+        ax.axvline(0,color='#64748b',linewidth=1)
+        ax.bar_label(bars,labels=[f'₹{x:,.2f}' for x in values],padding=5,fontsize=10)
+        ax.set_title('Signed P&L contribution',loc='left',fontsize=12,fontweight='bold');ax.spines[['top','right','left']].set_visible(False)
+    st.pyplot(fig,width='content');plt.close(fig)
+    closed=int(row.get('human_override_closed_positions') or 0);opened=int(row.get('human_override_open_positions') or 0)
+    st.caption(f'Override attribution: ₹{override_realized:,.2f} realized + ₹{override_unrealized:,.2f} unrealized · {closed} closed override positions · {opened} open. Override P&L is already included in the combined C2 total and must not be added again.')
+    st.info('This chart shows attribution inside this run, not causal uplift. Exact incremental benefit requires an otherwise identical no-override counterfactual run.')
+
+
+def render_override_review(result, pending, reviewer_token, key_prefix='portfolio_override'):
+    """Require an attested rationale only when acting against the original C2 block."""
+    linked_exit=pending.get('review_trigger')=='LINKED_POSITION_EXIT'
+    if linked_exit:st.warning('C2 recommends SELL for a position opened through HUMAN_EVIDENCE_OVERRIDE. Confirm the linked exit or keep holding; protective code exits never wait.')
+    else:st.warning('C2 blocked a technically positive '+pending['proposed_action']+' because evidence is insufficient. The original C2 decision remains BLOCKED.')
+    with st.container(border=True):
+        st.markdown('#### HUMAN_EVIDENCE_OVERRIDE review')
+        st.write('**'+pending['symbol']+' · '+pending['proposed_action']+' · '+str(pending.get('technical_strategy'))+'**')
+        price_columns=st.columns(3 if pending.get('entry_price') is not None else 1)
+        signal_price=pending.get('signal_close_price')
+        price_columns[0].metric('Signal-date close',f"₹{float(signal_price):,.2f}" if signal_price is not None else 'Not recorded')
+        if pending.get('entry_price') is not None:
+            price_columns[1].metric('Position entry price',f"₹{float(pending['entry_price']):,.2f}")
+            change=pending.get('gross_position_return_pct_at_signal')
+            price_columns[2].metric('Change since entry',f"{float(change):+.2f}%" if change is not None else 'Not recorded')
+            gross=pending.get('gross_position_pnl_at_signal')
+            st.caption('Held quantity: '+str(pending.get('quantity'))+' · Gross mark-to-market at signal close: '+(f"₹{float(gross):+,.2f}" if gross is not None else 'not recorded')+'. Actual later-open execution, fees and slippage can change realized P&L.')
+        else:st.caption('This is the completed signal-date close, not the later-open simulated BUY fill price.')
+        st.write(pending['blocking_reason'])
+        choices=['KEEP_HOLDING','APPROVE_EXIT'] if linked_exit else ['KEEP_BLOCKED','APPROVE_OVERRIDE']
+        display=st.radio('Human intervention',choices,horizontal=True,key=key_prefix+'_decision')
+        decision={'KEEP_HOLDING':'KEEP_BLOCKED','APPROVE_EXIT':'APPROVE_OVERRIDE'}.get(display,display)
+        reviewer='';reason='';approve=decision=='APPROVE_OVERRIDE'
+        if approve:
+            st.caption('You are acting against the guarded C2 block. Signature and rationale are required for auditability.')
+            reviewer=st.text_input('Reviewer name or initials',key=key_prefix+'_reviewer')
+            reason=st.text_input('Override rationale',key=key_prefix+'_reason')
+        else:st.caption('The original C2 block is retained. No signature or rationale is required; the authenticated decision and timestamp remain in the ledger.')
+        st.caption('Protective stop, trailing stop and take-profit exits remain automatic. An approved BUY is linked to all later reviews and its eventual exit.')
+        disabled=not reviewer_token or (approve and (len(reviewer.strip())<2 or len(reason.strip())<3))
+        if st.button('Record human decision',type='primary',disabled=disabled,key=key_prefix+'_submit'):
+            try:
+                updated=post('/simulation/c2/human-override/'+result['run_id'],{'override_id':pending['override_id'],'decision':decision,
+                    'reviewer':reviewer,'rationale':reason},reviewer_token)
+                remember_result(st.session_state,updated);st.rerun()
+            except Exception as exc:fail('Human evidence override could not be recorded.',exc)
+
+
 def selection_table(rows,caption='',height=320):
     labels={'ALREADY_HELD_OR_PENDING':'Already held or pending','ALREADY_HELD':'Already held','INSUFFICIENT_HISTORY':'Insufficient warm-up history',
             'LOW_LIQUIDITY':'Below turnover threshold','REGIME_ABSTAIN':'Regime requires abstention',
@@ -483,53 +570,41 @@ with content_column:
         breakout_risk=.5; breakout_method='ATR distance'; breakout_atr=2.5
         breakout_percent=5.; breakout_trail=2.5; breakout_activation=1.; breakout_reentry=True
         screen_count=3; review_every=5; development_memory=False
-        with st.container(border=True):
-            st.markdown("#### New C2 Session Settings")
+        if st.session_state.get('c2_session_view_next'):
+            st.session_state['c2_session_view']=st.session_state.pop('c2_session_view_next')
+        session_view=st.radio('C2 session',('Open saved C2 run','Start new C2 session'),horizontal=True,key='c2_session_view')
+        if session_view=='Open saved C2 run':st.session_state.pop(new_session_key,None)
+        run_sim=False;c2_consent=False;approve_rules=False
+        capital=200000.;start_date=first;end_date=last;max_calls=48
+        if session_view=='Start new C2 session':
+          st.session_state[new_session_key]=True
+          with st.container(border=True):
+            st.markdown("#### Start New C2 Session")
             with st.form("capital_simulation_form"):
                 c1,c2=st.columns(2)
-                with c1:
-                    capital=st.number_input("Initial capital (₹)",min_value=1000.0,max_value=100000000.0,value=200000.0,step=10000.0)
+                with c1:capital=st.number_input("Initial capital (₹)",min_value=1000.0,max_value=100000000.0,value=200000.0,step=10000.0)
                 with c2:
                     start_date=st.date_input("Simulation start",value=first,min_value=first,max_value=last)
                     end_date=st.date_input("Simulation end",value=last,min_value=first,max_value=last)
-                if is_ai:
-                    max_calls=st.number_input('Total inference allowance (requests or CLI invocations)',min_value=8,max_value=2400,value=48,step=8)
-                    if is_c2 and health.get('portfolio_memory_supported'):
-                        selected_book=lesson_choices[st.selectbox('Frozen portfolio lesson version',list(lesson_choices))]
-                        st.caption('Leave this off for the standard demo. Select a frozen version only for the documented memory-on evaluation.')
-                    if is_c2:
-                        human_override_mode=st.checkbox('Enable HUMAN_EVIDENCE_OVERRIDE study',value=False,
-                            help='Pauses only evidence-insufficient technical BUY/SELL blocks. Stops, targets and hard safety blocks cannot be overridden.')
-                    if selected_book:
-                        development_memory=st.checkbox('This is a development replay whose dates may overlap lesson training',value=False)
-                        st.caption('Pinned lesson version: '+selected_book['sha256']+' · trained through '+selected_book['trained_through'])
-                    c2_consent=st.checkbox('I authorize external inference for this historical portfolio, up to the displayed allowance',value=False)
+                max_calls=st.number_input('Total inference allowance (requests or CLI invocations)',min_value=8,max_value=2400,value=48,step=8)
+                if health.get('portfolio_memory_supported'):
+                    selected_book=lesson_choices[st.selectbox('Frozen portfolio lesson version',list(lesson_choices))]
+                    st.caption('Leave this off for the standard demo. Select a frozen version only for the documented memory-on evaluation.')
+                human_override_mode=st.checkbox('Enable HUMAN_EVIDENCE_OVERRIDE study',value=False,
+                    help='Pauses only evidence-insufficient technical BUY/SELL blocks. Stops, targets and hard safety blocks cannot be overridden.')
+                if selected_book:
+                    development_memory=st.checkbox('This is a development replay whose dates may overlap lesson training',value=False)
+                    st.caption('Pinned lesson version: '+selected_book['sha256']+' · trained through '+selected_book['trained_through'])
+                c2_consent=st.checkbox('I authorize external inference for this historical portfolio, up to the displayed allowance',value=False)
                 approve_rules=st.checkbox("I approve these stock-selection, risk and cost assumptions for automatic historical replay",value=False)
-                run_sim=st.form_submit_button("Run C2 backtest" if is_ai else "Run C0 backtest",type="primary",use_container_width=True)
-            with st.expander('Fixed, reproducible simulation policy',expanded=False):
-                st.markdown('''
-    - ROUTER selects among EMA trend, EMA pullback, RSI reversion, breakout and SMC.
-    - Normal risk budget: **1% per trade**; breakout risk budget: **0.5%**.
-    - Protective stop: **2× ATR14**; breakout stop: **2.5× ATR14**.
-    - Trailing stop: **2× ATR14**; breakout trail: **2.5× ATR14 after 1R**.
-    - Net take-profit target: **8%**; one confirmed stopped-setup recovery within **10 sessions**.
-    - Slippage: **10 bps per transaction** plus fixed modeled NSE delivery charges.
-    - C2 screens up to **3 candidates per session** and reviews holdings every **5 sessions**.
-    ''')
-                st.caption('These assumptions are recorded in every result and fixed to prevent post-hoc tuning of the C2 portfolio demonstration.')
-        if is_ai and st.button('Start a new '+flow_label+' session',help='Clears the displayed selection only. Saved runs remain available below and no model call is made.'):
-            results=dict(st.session_state.get('portfolio_results',{}));results.pop(view_flow,None)
-            st.session_state['portfolio_results']=results
-            if flow_of(st.session_state.get('simulation_result'))==view_flow:st.session_state.pop('simulation_result',None)
-            st.session_state.pop('portfolio_job_'+flow_label,None)
-            st.session_state[new_session_key]=True
-            st.rerun()
+                run_sim=st.form_submit_button("Run C2 backtest",type="primary",use_container_width=True)
+            st.caption('Risk, stop, exit and re-entry defaults are fixed and recorded with every run. View them in Policy Knowledge → Experiment Settings.')
         try:current=restore_flow(st.session_state,view_flow,get,auto_restore_saved=not st.session_state.get(new_session_key,False))
         except Exception as exc:
             current=st.session_state.get('portfolio_results',{}).get(view_flow)
             fail('Could not restore the selected flow. Use its saved-run controls below.',exc)
-        result=st.session_state.get("portfolio_results",{}).get(view_flow)
-        if is_ai:
+        result=st.session_state.get("portfolio_results",{}).get(view_flow) if session_view=='Open saved C2 run' else None
+        if is_ai and session_view=='Open saved C2 run':
             prefix='/simulation/'+flow_label.lower()
             def load_ai_job(value):
                 loaded=get(prefix+'/status/'+value)
@@ -572,38 +647,7 @@ with content_column:
                 if result and 'model_usage' in result and result.get('research_flow','C2')=='C2':
                     st.markdown('#### Results — C2 historical portfolio')
                     pending_override=result.get('pending_human_override')
-                    if pending_override:
-                        if pending_override.get('review_trigger')=='LINKED_POSITION_EXIT':
-                            st.warning('C2 recommends SELL for a position opened through HUMAN_EVIDENCE_OVERRIDE. Confirm the linked exit or keep holding; protective code exits never wait.')
-                        else:
-                            st.warning('C2 blocked a technically positive '+pending_override['proposed_action']+' because evidence is insufficient. The original C2 decision remains BLOCKED.')
-                        with st.container(border=True):
-                            st.markdown('#### HUMAN_EVIDENCE_OVERRIDE review')
-                            st.write('**'+pending_override['symbol']+' · '+pending_override['proposed_action']+' · '+str(pending_override.get('technical_strategy'))+'**')
-                            price_columns=st.columns(3 if pending_override.get('entry_price') is not None else 1)
-                            signal_price=pending_override.get('signal_close_price')
-                            price_columns[0].metric('Signal-date close',f"₹{float(signal_price):,.2f}" if signal_price is not None else 'Not recorded')
-                            if pending_override.get('entry_price') is not None:
-                                price_columns[1].metric('Position entry price',f"₹{float(pending_override['entry_price']):,.2f}")
-                                change=pending_override.get('gross_position_return_pct_at_signal')
-                                price_columns[2].metric('Change since entry',f"{float(change):+.2f}%" if change is not None else 'Not recorded')
-                                gross=pending_override.get('gross_position_pnl_at_signal')
-                                st.caption('Held quantity: '+str(pending_override.get('quantity'))+' · Gross mark-to-market at signal close: '+(f"₹{float(gross):+,.2f}" if gross is not None else 'not recorded')+'. Actual later-open execution, fees and slippage can change realized P&L.')
-                            else:
-                                st.caption('This is the completed signal-date close, not the later-open simulated BUY fill price.')
-                            st.write(pending_override['blocking_reason'])
-                            override_choices=['KEEP_HOLDING','APPROVE_EXIT'] if pending_override.get('review_trigger')=='LINKED_POSITION_EXIT' else ['KEEP_BLOCKED','APPROVE_OVERRIDE']
-                            override_display=st.radio('Human intervention',override_choices,horizontal=True,key='portfolio_override_decision')
-                            override_decision={'KEEP_HOLDING':'KEEP_BLOCKED','APPROVE_EXIT':'APPROVE_OVERRIDE'}.get(override_display,override_display)
-                            override_reviewer=st.text_input('Reviewer name or initials',key='portfolio_override_reviewer')
-                            override_reason=st.text_input('Override rationale',key='portfolio_override_reason')
-                            st.caption('Protective stop, trailing stop and take-profit exits remain automatic. An approved BUY is linked to all later reviews and its eventual exit.')
-                            if st.button('Record HUMAN_EVIDENCE_OVERRIDE decision',type='primary',disabled=not bool(reviewer_token and len(override_reviewer.strip())>=2 and len(override_reason.strip())>=3)):
-                                try:
-                                    updated=post('/simulation/c2/human-override/'+result['run_id'],{'override_id':pending_override['override_id'],'decision':override_decision,
-                                        'reviewer':override_reviewer,'rationale':override_reason},reviewer_token)
-                                    remember_result(st.session_state,updated);st.rerun()
-                                except Exception as exc:fail('Human evidence override could not be recorded.',exc)
+                    if pending_override:render_override_review(result,pending_override,reviewer_token,'c2_live_override')
         st.caption('This page is the end-to-end C2 portfolio demonstration. The controlled C0/C1/C2 architecture comparison belongs only in Multi Agent Comparison. No live order is placed.')
         if is_ai:
             inf=health.get('inference',{})
@@ -631,6 +675,7 @@ with content_column:
                         remember_result(st.session_state,st.session_state['simulation_result'])
                         st.session_state.pop(new_session_key,None)
                         st.session_state['portfolio_job_'+flow_label+'_next']=st.session_state['simulation_result']['run_id']
+                        st.session_state['c2_session_view_next']='Open saved C2 run'
                         st.rerun()
                     else:
                         with st.spinner("Replaying the selected daily OHLCV period..."):
@@ -639,31 +684,23 @@ with content_column:
                         st.success("C0 Technical baseline completed and saved.")
                 except Exception as exc:
                     fail("Portfolio simulation failed. Try a longer date interval (at least 45 sessions).",exc)
-        with st.container(key='saved_simulation_section'):
-          with st.expander("Open a previously saved simulation"):
-            try:
-                previous=get("/simulation/recent").get("runs",[])
-                if previous:
-                    choices={f"{x['created_utc'][:19]} | ₹{x['settings']['initial_capital']:,.0f} | {x['period']['start']}–{x['period']['end']} | {x['run_id'][:8]}":x['run_id'] for x in previous}
-                    picked=st.selectbox("Saved simulation",list(choices),key="simulation_saved_run")
-                    if st.button("Load saved simulation"):
-                        remember_result(st.session_state,get("/simulation/result/"+choices[picked],timeout=60))
-                        st.rerun()
-                else: st.caption("No saved simulation runs yet.")
-            except Exception as exc: fail("Unable to load saved run list.",exc)
         if result:
             st.divider()
+            settings=result.get('settings',{});period=result.get('period',{})
+            with st.container(border=True):
+                st.markdown('#### Saved C2 run')
+                saved_summary=pd.DataFrame([{
+                    'Initial capital':f"₹{float(settings.get('initial_capital') or 0):,.0f}",
+                    'Requested start':str(settings.get('start_date','—')),
+                    'Requested end':str(settings.get('end_date','—')),
+                    'Actual start':str(period.get('start','—')),
+                    'Actual end':str(period.get('end','—')),
+                    'Status':str(result.get('status','UNKNOWN')).replace('_',' ').title(),
+                }])
+                st.dataframe(saved_summary,width='stretch',hide_index=True,height=72)
+                st.caption('Run ID: '+str(result.get('run_id'))+' · '+str(result.get('sessions',0))+' market sessions · display only; saved-run settings cannot be edited here.')
             if result.get('data_provenance',{}).get('universe_id'):
                 st.caption('Result universe: '+str(result['data_provenance'].get('universe_name') or result['data_provenance']['universe_id']))
-            if result.get('strategy_policies'):
-                with st.expander('Strategy risk settings and breakout re-entry watch'):
-                    st.json(result['strategy_policies'])
-                    st.json(result.get('breakout_reentry_watches',[]))
-            if result.get('smc_reentry_watches'):
-                with st.expander('SMC stopped-position recovery watches',expanded=True):
-                    st.json(result['smc_reentry_watches'])
-            if result.get('initial_stop_loss'):
-                with st.expander('Initial stop-loss settings'):st.json(result['initial_stop_loss'])
             c2_result='model_usage' in result
             result_flow=result.get('research_flow','C2')
             if not (c2_result and result_flow=='C2'):
@@ -672,39 +709,9 @@ with content_column:
             if c2_result:
                 pending_override=result.get('pending_human_override')
                 if pending_override and result_flow!='C2':
-                    if pending_override.get('review_trigger')=='LINKED_POSITION_EXIT':
-                        st.warning('C2 recommends SELL for a position opened through HUMAN_EVIDENCE_OVERRIDE. Confirm the linked exit or keep holding; protective code exits never wait.')
-                    else:
-                        st.warning('C2 blocked a technically positive '+pending_override['proposed_action']+' because evidence is insufficient. The original C2 decision remains BLOCKED.')
-                    with st.container(border=True):
-                        st.markdown('#### HUMAN_EVIDENCE_OVERRIDE review')
-                        st.write('**'+pending_override['symbol']+' · '+pending_override['proposed_action']+' · '+str(pending_override.get('technical_strategy'))+'**')
-                        price_columns=st.columns(3 if pending_override.get('entry_price') is not None else 1)
-                        signal_price=pending_override.get('signal_close_price')
-                        price_columns[0].metric('Signal-date close',f"₹{float(signal_price):,.2f}" if signal_price is not None else 'Not recorded')
-                        if pending_override.get('entry_price') is not None:
-                            price_columns[1].metric('Position entry price',f"₹{float(pending_override['entry_price']):,.2f}")
-                            change=pending_override.get('gross_position_return_pct_at_signal')
-                            price_columns[2].metric('Change since entry',f"{float(change):+.2f}%" if change is not None else 'Not recorded')
-                            gross=pending_override.get('gross_position_pnl_at_signal')
-                            st.caption('Held quantity: '+str(pending_override.get('quantity'))+' · Gross mark-to-market at signal close: '+(f"₹{float(gross):+,.2f}" if gross is not None else 'not recorded')+'. Actual later-open execution, fees and slippage can change realized P&L.')
-                        else:
-                            st.caption('This is the completed signal-date close, not the later-open simulated BUY fill price.')
-                        st.write(pending_override['blocking_reason'])
-                        override_choices=['KEEP_HOLDING','APPROVE_EXIT'] if pending_override.get('review_trigger')=='LINKED_POSITION_EXIT' else ['KEEP_BLOCKED','APPROVE_OVERRIDE']
-                        override_display=st.radio('Human intervention',override_choices,horizontal=True,key='portfolio_override_decision')
-                        override_decision={'KEEP_HOLDING':'KEEP_BLOCKED','APPROVE_EXIT':'APPROVE_OVERRIDE'}.get(override_display,override_display)
-                        override_reviewer=st.text_input('Reviewer name or initials',key='portfolio_override_reviewer')
-                        override_reason=st.text_input('Override rationale',key='portfolio_override_reason')
-                        st.caption('Protective stop, trailing stop and take-profit exits remain automatic. An approved BUY is linked to all later reviews and its eventual exit.')
-                        if st.button('Record HUMAN_EVIDENCE_OVERRIDE decision',type='primary',disabled=not bool(reviewer_token and len(override_reviewer.strip())>=2 and len(override_reason.strip())>=3)):
-                            try:
-                                updated=post('/simulation/c2/human-override/'+result['run_id'],{'override_id':pending_override['override_id'],'decision':override_decision,
-                                    'reviewer':override_reviewer,'rationale':override_reason},reviewer_token)
-                                remember_result(st.session_state,updated);st.rerun()
-                            except Exception as exc:fail('Human evidence override could not be recorded.',exc)
+                    render_override_review(result,pending_override,reviewer_token,'legacy_flow_override')
                 if result.get('portfolio_memory'):
-                    with st.expander('Pinned portfolio lesson memory'):st.json(result['portfolio_memory'])
+                    st.caption('Frozen lesson memory was pinned to this run. Inspect its immutable version in Learning & Lessons.')
                 if result_flow=='C1':
                     st.write('**C1 evidence-first signal checks**')
                     render_table(result.get('signal_checks',[]),'Only cases that passed dated evidence are checked for SMC. An evidence block is not a negative price signal.',height=240)
@@ -717,13 +724,12 @@ with content_column:
                 if result['status']=='PAUSED_BUDGET':st.info('The total call allowance is exhausted for another bounded case. Add allowance and consent to resume.')
                 if not result.get('comparison_valid_for_full_period'):st.warning('Partial run: full-period reference metrics are withheld. Resume or refresh to complete the requested window.')
                 st.caption('Provider cost is reported separately in USD; trading returns include trading fees/slippage and exclude model charges.')
-                with st.expander('Open holdings, unrealized P&L and pending orders',expanded=True):
-                    render_table(result.get('open_holdings',[]),'Remaining holdings are marked to the last available close; no terminal liquidation.',height=230)
-                    st.json(result.get('accounting',{}))
-                    if result.get('pending_orders'):st.json(result['pending_orders'])
-                with st.expander('Exit rules, profit target and stop adjustments'):
-                    st.json(result.get('exit_policy',{'trailing_stop_enabled':False}))
-                    render_table(result.get('stop_updates',[]),'Stop increases are calculated at the completed close and become effective from the next session.',height=240)
+                if result.get('open_holdings'):
+                    st.markdown('##### Current open holdings')
+                    render_table(result['open_holdings'],'Marked to the last available close; no terminal liquidation.',height=min(260,70+35*len(result['open_holdings'])))
+                if result.get('pending_orders'):
+                    st.markdown('##### Pending simulated orders')
+                    render_table(result['pending_orders'],height=min(220,70+35*len(result['pending_orders'])))
                 with st.expander('AI evidence / entry / holding-review decisions and traces'):
                     decisions=result.get('decisions',[])
                     st.caption('HOLD keeps the existing shares after a scheduled review; it creates no new trade. Code stops and strategy exits remain active.')
@@ -742,21 +748,20 @@ with content_column:
                         decision_choice=st.selectbox('AI portfolio research record',list(choices))
                         selected_record=next(d for d in records if d['id']==choices[decision_choice])
                         if selected_record.get('smc_context'):
-                            st.write('**Code-confirmed SMC setup after company screening**');st.json(selected_record['smc_context'])
+                            st.write('**Code-confirmed SMC setup after company screening**')
+                            render_table(_flat_rows(selected_record['smc_context']),height=180)
                         company=selected_record.get('company_assessment') or {}
                         if company.get('breakout_support'):
                             st.write('**Breakout explanation:** '+company['breakout_support'])
                             if company.get('breakout_evidence'):
-                                st.json(company['breakout_evidence'])
+                                render_table(_flat_rows(company['breakout_evidence']),height=180)
                                 st.caption('Load the full research trace to inspect the critic\'s separate source corroboration.')
                             else:st.caption('This recorded explanation has no structured source quote. Inspect its saved policy version; current breakout entries require quoted corroboration.')
                         if selected_record.get('portfolio_memory'):
-                            st.json(selected_record['portfolio_memory'])
-                        if selected_record.get('portfolio_memory'):
-                            st.json(selected_record['portfolio_memory'])
+                            st.write('**Applied reviewed memory**');render_table(_flat_rows(selected_record['portfolio_memory']),height=160)
                         if selected_record.get('dated_web_search'):
                             st.write('Dated web-search evidence')
-                            st.json(selected_record['dated_web_search'])
+                            render_table(_flat_rows(selected_record['dated_web_search']),height=180)
                         if selected_record.get('explanation'):
                             st.markdown('**Decision explanation**')
                             st.write(selected_record['explanation'])
@@ -770,18 +775,40 @@ with content_column:
                             st.caption('Failed invocation elapsed time: '+str(selected_record['failure']['elapsed_seconds'])+' seconds.')
                         if selected_record.get('failure',{}).get('unproductive_revision_after_rejection'):
                             st.info('This older trace attempted another strategy call after the critic had rejected the case. The current workflow ends at critic rejection and saves that extra call.')
-                        if st.button('Load AI portfolio research trace'):
-                            try:st.json(get('/simulation/c2/research/'+result['run_id']+'/'+choices[decision_choice]))
-                            except Exception as exc:fail('Unable to read research trace.',exc)
+                        try:
+                            trace=get('/simulation/c2/research/'+result['run_id']+'/'+choices[decision_choice])
+                            st.download_button('Download complete research trace',json.dumps(trace,indent=2),
+                                file_name='aegistrade_research_'+choices[decision_choice]+'.json',mime='application/json')
+                        except Exception as exc:fail('Unable to prepare the research-trace download.',exc)
                 if result.get('human_override_ledger'):
-                    with st.expander('HUMAN_EVIDENCE_OVERRIDE lifecycle ledger',expanded=True):
+                    with st.expander('HUMAN_EVIDENCE_OVERRIDE lifecycle ledger',expanded=False):
                         render_table(result['human_override_ledger'],'Entry, human decisions, automatic risk exits and later SELL overrides share an immutable override/position ID.',height=300)
                         render_table(result.get('human_override_outcomes',[]),'Only closed positions become eligible for human lesson review. Open positions remain inconclusive.',height=220)
             st.caption(f"Run ID: {result['run_id']} | Sessions: {result['sessions']} | Actual selected period: {result['period']['start']} to {result['period']['end']}")
             metrics=pd.DataFrame(result.get("metrics",[]))
-            render_table(metrics, "AI entries require completed dated research; code risk/target exits and holding reviews govern holdings." if c2_result else "C0 uses zero model calls; results include modeled fees and slippage.",height=250)
-            if c2_result and 'human_override_total_pnl' in metrics.columns:
+            comparison=[]
+            names={'C2':'C2 multi-agent portfolio','ROUTER':'C0 Technical baseline — ROUTER'}
+            def shown(value,kind='number'):
+                if pd.isna(value):return '—'
+                if kind=='money':return f'₹{float(value):,.2f}'
+                if kind=='percent':return f'{float(value):.2f}%'
+                if kind=='integer':return str(int(value))
+                return f'{float(value):.3f}'
+            for mode in ('C2','ROUTER'):
+                match=metrics[metrics['mode']==mode] if not metrics.empty and 'mode' in metrics.columns else pd.DataFrame()
+                if match.empty:continue
+                item=match.iloc[0]
+                comparison.append({'Portfolio':names[mode],'Initial capital':shown(item.get('initial_capital'),'money'),'Ending equity':shown(item.get('ending_equity'),'money'),
+                    'Total return':shown(item.get('total_return_pct'),'percent'),'Realized P&L':shown(item.get('realized_pnl'),'money'),'Unrealized P&L':shown(item.get('unrealized_pnl'),'money'),
+                    'Open positions':shown(item.get('open_positions'),'integer'),'Completed trades':shown(item.get('completed_trades'),'integer'),'Win rate':shown(item.get('win_rate_pct'),'percent'),
+                    'Max drawdown':shown(item.get('max_drawdown_pct'),'percent'),'Sharpe':shown(item.get('sharpe'))})
+            if comparison:
+                table=pd.DataFrame(comparison)
+                st.dataframe(table,use_container_width=True,hide_index=True,height=35*(len(table)+1)+4)
+                st.caption('C2 uses dated multi-agent research; C0 Technical baseline — ROUTER uses deterministic strategies and zero LLM calls.')
+            if c2_result and not metrics.empty:
                 st.caption('Human-override P&L is the contribution of positions opened after HUMAN_EVIDENCE_OVERRIDE approval. It is already included in C2 P&L and must not be added again.')
+                render_pnl_contribution(metrics)
             if not metrics.empty:
                 mode_list=list(metrics["mode"])
                 selected=st.selectbox("Inspect portfolio / trading ledger for",mode_list,key="simulation_curve_pick")
@@ -1269,6 +1296,40 @@ with content_column:
         else:
             st.info("Try searching for: 'stale quote', 'risk per trade', 'approval hash', or 'stop loss'.")
         st.caption("Citation existence is checked by code. Whether every generated claim is supported still needs human review or a calibrated semantic judge.")
+        st.divider()
+        st.subheader('Experiment Settings')
+        policy_result=st.session_state.get('portfolio_results',{}).get('C2')
+        if not policy_result:
+            try:
+                recent=get('/simulation/c2/recent').get('runs',[])
+                if recent:policy_result=get('/simulation/c2/status/'+recent[0]['run_id'])
+            except Exception:policy_result=None
+        if policy_result:
+            st.caption('Saved-run policy snapshot · '+policy_result['run_id']+' · '+str(policy_result.get('period',{}).get('start','—'))+' to '+str(policy_result.get('period',{}).get('end','—')))
+            strategy_policies=policy_result.get('strategy_policies',{})
+            initial_policy=policy_result.get('initial_stop_loss',{})
+            exit_policy=policy_result.get('exit_policy',{})
+        else:
+            st.caption('Current fixed demonstration defaults. Open a saved C2 run to inspect its immutable policy snapshot.')
+            strategy_policies={name:{'risk_percent':.5 if name=='BREAKOUT' else 1.,'stop_loss_mode':'ATR',
+                'initial_stop_atr_multiple':2.5 if name=='BREAKOUT' else 2.,'trailing_atr_multiple':2.5 if name=='BREAKOUT' else 2.,
+                'trailing_activation_r':1. if name=='BREAKOUT' else 0.} for name in ('EMA_TREND','EMA_PULLBACK','RSI_REVERSION','BREAKOUT')}
+            initial_policy={'enabled':True,'mode':'ATR','atr_multiple':2.,'percent':5.,'basis':'Completed signal close before later-open fill'}
+            exit_policy={'take_profit_percent':8.,'review_after_gap':True,'trailing_stop_enabled':True,'trailing_atr_multiple':2.,
+                'breakout_reentry_window_sessions':10,'smc_reentry_enabled':True,'smc_reentry_window_sessions':10}
+        with st.expander('Strategy risk settings and breakout re-entry watch'):
+            strategy_rows=[]
+            for strategy,values in strategy_policies.items():strategy_rows.append({'Strategy':strategy.replace('_',' '),**{k.replace('_',' ').title():v for k,v in values.items()}})
+            render_table(strategy_rows,height=min(260,70+35*len(strategy_rows)))
+            if policy_result and policy_result.get('breakout_reentry_watches'):
+                render_table(policy_result['breakout_reentry_watches'],'Recorded breakout recovery watches for this saved run.',height=220)
+            else:st.caption('Breakout recovery: one confirmed stopped-setup recovery may re-enter within 10 sessions under the fixed policy.')
+        with st.expander('Initial stop-loss settings'):
+            render_table(_flat_rows(initial_policy),height=min(260,70+35*len(_flat_rows(initial_policy))))
+        with st.expander('Exit rules, profit target and stop adjustments'):
+            render_table(_flat_rows(exit_policy),height=min(300,70+35*len(_flat_rows(exit_policy))))
+            if policy_result and policy_result.get('stop_updates'):
+                render_table(policy_result['stop_updates'],'Stop increases are calculated at a completed close and become effective from the next session.',height=240)
 
     elif page == "Learning & Lessons":
         heading("Human decision outcomes", "C2 BUY/SELL approvals and rejections are recorded separately from model traces. A fixed 10-session outcome is shown as review evidence; it is not proof that a decision was universally right or wrong.")

@@ -146,6 +146,35 @@ def test_human_override_metrics_follow_entry_when_sell_has_separate_override_id(
     assert metrics['human_override_closed_positions']==1
 
 
+def test_keep_blocked_does_not_require_reviewer_signature_or_rationale(completed_c2,monkeypatch):
+    import aegistrade.c2_portfolio as portfolio
+    f=history(66);cfg=settings(f,review=60).model_copy(update={'human_override_mode':True})
+    def blocked(snapshot,*a,**kw):
+        out=completed_c2(snapshot);out['guard_pass']=False
+        out['model_errors']=['COMPANY_ASSESSMENT_BLOCKED: evidence coverage is insufficient; no concrete adverse event identified.']
+        out['usage']=[{'total_tokens':10,'cost':.001}];return out
+    rid=create_run(f,cfg);paused=execute_run(rid,f,researcher=blocked,preparer=prepare)
+    pending=paused['pending_human_override'];monkeypatch.setattr(portfolio,'launch',lambda *a,**kw:None)
+    resolve_human_override(rid,f,pending['override_id'],'KEEP_BLOCKED','','')
+    state=load(rid);decision=next(x for x in state['human_override_ledger'] if x['event']=='HUMAN_DECISION')
+    assert decision['decision']=='KEEP_BLOCKED'
+    assert decision['reviewer'] is None and decision['rationale'] is None
+    assert decision['decision_basis']=='ACCEPTED_ORIGINAL_C2_BLOCK'
+
+
+def test_approve_override_still_requires_signature_and_rationale(completed_c2,monkeypatch):
+    import aegistrade.c2_portfolio as portfolio
+    f=history(66);cfg=settings(f,review=60).model_copy(update={'human_override_mode':True})
+    def blocked(snapshot,*a,**kw):
+        out=completed_c2(snapshot);out['guard_pass']=False
+        out['model_errors']=['COMPANY_ASSESSMENT_BLOCKED: insufficient evidence.'];out['usage']=[{'total_tokens':10,'cost':.001}]
+        return out
+    rid=create_run(f,cfg);paused=execute_run(rid,f,researcher=blocked,preparer=prepare)
+    pending=paused['pending_human_override'];monkeypatch.setattr(portfolio,'launch',lambda *a,**kw:None)
+    with pytest.raises(ValueError,match='Reviewer and rationale are required'):
+        resolve_human_override(rid,f,pending['override_id'],'APPROVE_OVERRIDE','','')
+
+
 def test_human_evidence_override_can_close_existing_holding_and_link_exit(completed_c2,monkeypatch):
     import aegistrade.c2_portfolio as portfolio
     f=history(68);cfg=settings(f,review=1);cfg=cfg.model_copy(update={'human_override_mode':True})

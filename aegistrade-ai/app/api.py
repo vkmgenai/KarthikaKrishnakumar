@@ -888,8 +888,8 @@ class C2PortfolioResume(BaseModel):
 class HumanEvidenceOverrideReview(BaseModel):
     override_id:str=Field(pattern=r'^[0-9a-f]{32}$')
     decision:str
-    reviewer:str=Field(min_length=2,max_length=80)
-    rationale:str=Field(min_length=3,max_length=500)
+    reviewer:str=Field(default='',max_length=80)
+    rationale:str=Field(default='',max_length=500)
 
 def frame_for_saved_portfolio(run_id):
     """Resolve original NSE data by checksum, not whichever universe is active now."""
