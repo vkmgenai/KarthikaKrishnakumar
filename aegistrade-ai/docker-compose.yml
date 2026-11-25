@@ -22,6 +22,7 @@ services:
     command: streamlit run app/ui.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
     environment:
       AEGIS_API_URL: http://api:8000
+      AEGIS_REVIEWER_TOKEN: ${AEGIS_REVIEWER_TOKEN}
     ports:
       - "127.0.0.1:8501:8501"
     depends_on:
