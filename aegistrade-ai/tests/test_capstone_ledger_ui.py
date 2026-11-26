@@ -22,6 +22,7 @@ def test_capstone_ledger_api_is_read_only_and_path_safe(monkeypatch,tmp_path):
     import app.api as api
     ledger=tmp_path/'runs';run_id=retained_run(ledger)
     monkeypatch.setenv('AEGIS_CAPSTONE_LEDGER_DIR',str(ledger))
+    monkeypatch.setenv('AEGIS_DATA_DIR',str(tmp_path/'data'))
     client=TestClient(api.app)
     listing=client.get('/evaluation/capstone/runs')
     assert listing.status_code==200 and listing.json()['read_only'] is True
@@ -40,6 +41,7 @@ def test_capstone_ledger_workspace_displays_retained_run(monkeypatch,tmp_path):
     import requests
     ledger=tmp_path/'runs';run_id=retained_run(ledger)
     monkeypatch.setenv('AEGIS_CAPSTONE_LEDGER_DIR',str(ledger))
+    monkeypatch.setenv('AEGIS_DATA_DIR',str(tmp_path/'data'))
     client=TestClient(api.app)
     def adapt(r):return SimpleNamespace(ok=r.status_code<400,status_code=r.status_code,text=r.text,content=r.content,json=r.json)
     def get(url,**kw):
@@ -48,6 +50,9 @@ def test_capstone_ledger_workspace_displays_retained_run(monkeypatch,tmp_path):
     at=AppTest.from_file(Path(__file__).resolve().parents[1]/'app'/'ui.py',default_timeout=30).run()
     at.radio(key='aegis_workspace').set_value('Capstone Evaluation').run()
     assert not at.exception
+    assert any(x.label=='1. Review and freeze evaluation datasets' for x in at.expander)
+    assert any(x.label=='2. Launch a controlled E1–E4 experiment' for x in at.expander)
+    assert any(x.label=='Download offline HTML review form' for x in at.download_button)
     assert run_id in at.selectbox(key='capstone_ledger_run').value
     assert any('Synthetic' in warning.value or 'zero-generation' in warning.value for warning in at.warning)
     assert any('Replay creates a new run directory' in caption.value for caption in at.caption)

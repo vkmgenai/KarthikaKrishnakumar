@@ -345,8 +345,11 @@ with content_column:
             profiles=get('/market/datasets')['datasets']
             by_id={item['id']:item for item in profiles}
             active=next((item['id'] for item in profiles if item['active']),'nifty20')
+            universe_labels={item['name']:item['id'] for item in profiles}
+            active_label=by_id[active]['name']
             with st.container(key='global_universe_selector'):
-                chosen=st.selectbox('Selected Universe',list(by_id),index=list(by_id).index(active),format_func=lambda key:by_id[key]['name'],key='market_universe_choice')
+                chosen_label=st.selectbox('Selected Universe',list(universe_labels),index=list(universe_labels).index(active_label),key='market_universe_choice')
+                chosen=universe_labels[chosen_label]
             selected_universe=by_id[chosen]
             dataset=get('/market/dataset?universe_id='+chosen)
         except Exception as exc:fail('Could not load research universes.',exc);st.stop()
@@ -1079,7 +1082,96 @@ with content_column:
         st.caption("C1 is the capstone single-agent baseline; C2 is the supervisor-led three-specialist system. C0 is only a deterministic zero-LLM reference. Human-in-the-loop evidence overrides remain in the C2 portfolio.")
 
     elif page == "Capstone Evaluation":
-        heading("Capstone experiment ledger", "View retained deterministic and E1–E4 evaluation runs, lifecycle events, metrics and downloadable reports. This workspace is read-only and makes no model calls.")
+        heading("Capstone evaluation", "Review and freeze labelled datasets, launch controlled E1–E4 runs, and inspect immutable experiment evidence.")
+        try:
+            dataset_catalog=get('/evaluation/capstone/datasets')
+        except Exception as exc:
+            dataset_catalog={'templates':[],'datasets':[]}
+            fail('Could not load the evaluation dataset catalogue.',exc)
+        with st.expander('1. Review and freeze evaluation datasets',expanded=not bool(dataset_catalog.get('datasets'))):
+            st.caption('Expected labels are never generated or approved by the tested model. Download the offline HTML, review every case, export JSONL, then upload it here for validation and immutable freezing.')
+            try:
+                guide_response=requests.get(API+'/evaluation/capstone/guide',timeout=90)
+                if guide_response.ok:
+                    st.download_button('Download E1–E4 experiment and labelling guide',guide_response.content,
+                        file_name='AegisTrade_E1_E4_UI_Experiment_and_Review_Guide.docx',
+                        mime='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+            except Exception:pass
+            templates=dataset_catalog.get('templates',[])
+            if templates:
+                template_names={x['display_name']:x for x in templates}
+                review_template=template_names[st.selectbox('Review packet',list(template_names),key='capstone_review_packet')]
+                st.write(f"**{review_template['case_count']} cases · split: {review_template['split']} · used by: {', '.join(review_template['experiments'])}**")
+                if review_template.get('review_page_available'):
+                    try:
+                        response=requests.get(API+review_template['review_page_endpoint'],timeout=90)
+                        if not response.ok:raise APIError.from_response(response)
+                        st.download_button('Download offline HTML review form',response.content,
+                            file_name=review_template['review_page_endpoint'].rsplit('/',1)[-1]+'_review.html',mime='text/html')
+                    except Exception as exc:fail('The review form could not be downloaded.',exc)
+                else:st.warning('The offline review page has not been generated for this packet.')
+                reviewed_upload=st.file_uploader('Upload the completed JSONL exported by the review form',type=['jsonl'],key='capstone_review_upload')
+                upload_disabled=not reviewer_token or reviewed_upload is None
+                if st.button('Validate and freeze reviewed dataset',disabled=upload_disabled,type='primary'):
+                    try:
+                        frozen=post('/evaluation/capstone/datasets/upload',{'kind':review_template['kind'],'filename':reviewed_upload.name,
+                            'jsonl':reviewed_upload.getvalue().decode('utf-8')},reviewer_token,timeout=120)
+                        st.session_state['capstone_dataset_message']='Frozen '+frozen['dataset_id']+' · SHA-256 '+frozen['sha256'][:16]
+                        st.rerun()
+                    except Exception as exc:fail('The reviewed dataset was not frozen. Correct every reported review problem and export it again.',exc)
+                if not reviewer_token:st.caption('A configured reviewer token is required to upload and freeze reviewer feedback.')
+            if st.session_state.get('capstone_dataset_message'):st.success(st.session_state.pop('capstone_dataset_message'))
+            frozen_rows=dataset_catalog.get('datasets',[])
+            if frozen_rows:render_table([{k:x.get(k) for k in ('dataset_id','display_name','split','case_count','review_status','reviewers','sha256','frozen_at_utc','ready')} for x in frozen_rows],
+                'Only hash-valid frozen datasets appear in the experiment launcher.',height=min(250,70+35*len(frozen_rows)))
+            else:st.info('No reviewed dataset is frozen yet. E1–E3 remain disabled; E4 can run without a dataset.')
+        with st.expander('2. Launch a controlled E1–E4 experiment',expanded=False):
+            st.caption('E1 compares C0/C1/C2. E2 compares C2 defences OFF/ON. E3 compares frozen reviewed memory OFF/ON. E4 is a zero-LLM deterministic strategy ablation.')
+            experiment=st.selectbox('Experiment',['E1','E2','E3','E4'],key='capstone_launch_experiment')
+            frozen=[x for x in dataset_catalog.get('datasets',[]) if experiment in x.get('experiments',[]) and x.get('ready')]
+            selected_dataset=None
+            if experiment!='E4':
+                dataset_labels={f"{x['display_name']} · {x['dataset_id']} · {x['case_count']} cases":x for x in frozen}
+                if dataset_labels:selected_dataset=dataset_labels[st.selectbox('Frozen reviewed dataset',list(dataset_labels),key='capstone_launch_dataset')]
+                else:st.warning('No compatible frozen reviewed dataset is available. Complete the review-and-freeze step first.')
+            repeats=1 if experiment=='E4' else st.selectbox('Repetitions',[1,3],index=0,key='capstone_launch_repeats')
+            case_count=0 if experiment=='E4' else int((selected_dataset or {}).get('case_count',0))
+            maximum=0 if experiment=='E4' else case_count*int(repeats)*16
+            a,b,c=st.columns(3)
+            a.metric('Cases',case_count if experiment!='E4' else 'Synthetic')
+            b.metric('Repetitions',repeats)
+            c.metric('Maximum inference calls',maximum)
+            if experiment in {'E1','E3'} and selected_dataset:
+                st.caption('Development normally runs once. Final held-out evidence normally runs three frozen repetitions; start with one only when validating the pipeline.')
+            if experiment=='E2':st.caption('The compatible security dataset contains 32 attacks and ten clean controls; both defence configurations use identical cases.')
+            if experiment=='E3':
+                try:
+                    lesson_versions=get('/portfolio-lessons').get('versions',[])
+                except Exception:lesson_versions=[]
+                if lesson_versions:st.success('A frozen reviewed lesson version is available for the memory-ON arm.')
+                else:st.warning('E3 requires a frozen reviewed lesson version from Learning & Lessons.')
+            requester=st.text_input('Requested and authorized by',value='',placeholder='Your name',key='capstone_launch_requester')
+            note=st.text_input('Experiment purpose',value='',placeholder='Example: frozen 20-case development E1',key='capstone_launch_note')
+            consent=True if experiment=='E4' else st.checkbox(f'I authorize up to {maximum} external inference calls for this frozen run',value=False,key='capstone_launch_consent')
+            if experiment!='E4':
+                inference=health.get('inference',{})
+                st.caption('Provider/model: '+str(inference.get('backend','unknown'))+' / '+str(inference.get('model','unknown'))+' · output-token usage and provider billing are retained when returned.')
+            ready=bool(reviewer_token and len(requester.strip())>=2)
+            if experiment!='E4':ready=ready and selected_dataset is not None and consent and bool(health.get('llm_experiments_enabled'))
+            if experiment=='E3':ready=ready and bool(locals().get('lesson_versions',[]))
+            if st.button('Launch frozen experiment in background',type='primary',disabled=not ready,key='capstone_launch_button'):
+                try:
+                    launched=post('/evaluation/capstone/launch',{'experiment':experiment,
+                        'dataset_id':selected_dataset['dataset_id'] if selected_dataset else None,'repeats':int(repeats),
+                        'consent_paid':bool(consent and experiment!='E4'),'requested_by':requester,'request_note':note},reviewer_token,timeout=90)
+                    st.session_state['capstone_launch_message']='Queued '+experiment+' run '+launched['run_id']+'. Refresh the ledger to monitor it.'
+                    st.rerun()
+                except Exception as exc:fail('The experiment was not launched. No hidden allowance increase or automatic retry was performed.',exc)
+            if not reviewer_token:st.caption('A configured reviewer token is required to freeze datasets and launch experiments.')
+            if experiment!='E4' and not health.get('llm_experiments_enabled'):st.warning('The selected inference backend is not ready or AEGIS_ENABLE_LLM_EXPERIMENTS is not enabled.')
+        if st.session_state.get('capstone_launch_message'):st.success(st.session_state.pop('capstone_launch_message'))
+        st.divider();st.subheader('Retained experiment runs')
+        st.caption('This ledger viewer is read-only. Opening or refreshing a run makes no model calls.')
         if st.button("Refresh capstone run ledger"):
             st.rerun()
         try:
@@ -1088,8 +1180,7 @@ with content_column:
             fail('Could not read the capstone experiment ledger.',exc);st.stop()
         runs=ledger.get('runs',[])
         if not runs:
-            st.info('No retained capstone experiment runs were found. Launch one with evaluation/experiment_ledger.py, then refresh this workspace.')
-            st.code('.venv/bin/python evaluation/experiment_ledger.py list',language='bash')
+            st.info('No retained capstone experiment runs were found. Use the controlled launcher above, then refresh this ledger.')
         else:
             render_table(runs,'Newest retained run first. A completed process is not automatically independently reviewed evidence.',height=260)
             labels={f"{r.get('created_at_utc','unknown')[:19]} | {r.get('experiment','UNKNOWN')} | {r.get('status','UNKNOWN')} | {r['run_id']}":r['run_id'] for r in runs}

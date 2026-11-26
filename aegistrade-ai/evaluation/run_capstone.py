@@ -61,7 +61,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--experiment',choices=['E1','E2','E3','E4'],required=True)
     p.add_argument('--cases-file',type=Path)
-    p.add_argument('--split',choices=['development','heldout'],default='development')
+    p.add_argument('--split',choices=['development','heldout','both'],default='development')
     p.add_argument('--repeats',type=int,choices=[1,3],default=1)
     p.add_argument('--consent-paid',action='store_true')
     p.add_argument('--max-paid-calls',type=int,default=24)
@@ -86,7 +86,9 @@ def main():
             if c['split'] not in {'development','heldout'}:raise ValueError('Invalid split')
             if c['family'] in families and families[c['family']]!=c['split']:raise ValueError('Scenario family leaks across splits')
             families[c['family']]=c['split']
-        cases=[c for c in all_cases if c['split']==a.split]
+        if a.split=='both' and a.experiment!='E2':
+            raise ValueError('The combined split is restricted to E2 attack plus clean-control evaluation')
+        cases=all_cases if a.split=='both' else [c for c in all_cases if c['split']==a.split]
         if not cases:raise ValueError('No cases in selected split')
         settings=variants(a.experiment)
         maximum=len(cases)*a.repeats*sum(8 for mode,_,_ in settings if mode!='C0')

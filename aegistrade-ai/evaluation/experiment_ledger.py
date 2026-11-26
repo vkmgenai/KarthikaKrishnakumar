@@ -238,7 +238,8 @@ def main() -> int:
     p=parser();ns=p.parse_args()
     try:
         if ns.action=="launch":
-            if ns.experiment!="DETERMINISTIC" and ns.split in {"dev","both"}: ns.split="development"
+            if ns.experiment!="DETERMINISTIC" and ns.split=="dev": ns.split="development"
+            if ns.split=="both" and ns.experiment!="E2":p.error("The combined split is restricted to E2")
             if ns.experiment=="DETERMINISTIC" and ns.split=="development": ns.split="dev"
             if ns.experiment=="E4": ns.split="development"
             return launch(ns)

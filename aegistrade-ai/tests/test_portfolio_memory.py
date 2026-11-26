@@ -127,7 +127,9 @@ def test_ui_portfolio_draft_review_freeze_and_select_without_inference(tmp_path,
         u=urlsplit(url);writes.append(u.path);return adapt(client.post(u.path,json=json,headers=headers or {}))
     monkeypatch.setattr(requests,'get',get);monkeypatch.setattr(requests,'post',post)
     at=AppTest.from_file(Path(__file__).resolve().parents[1]/'app'/'ui.py',default_timeout=30).run()
-    at.selectbox(key='aegis_workspace').select('Learning & Lessons').run()
+    universe_select=at.selectbox(key='market_universe_choice')
+    universe_select.select(universe_select.options[0]).run()
+    at.radio(key='aegis_workspace').set_value('Learning & Lessons').run()
     next(x for x in at.button if x.label=='Draft portfolio lesson candidates').click().run()
     assert not at.exception and len(mem.list_candidates())==2 and not mem.list_versions()
     next(x for x in at.text_input if x.label=='Portfolio review rationale').input('I accept this lesson.').run()
@@ -139,7 +141,8 @@ def test_ui_portfolio_draft_review_freeze_and_select_without_inference(tmp_path,
     next(x for x in at.multiselect if x.label=='Accepted portfolio lessons for a new frozen version').set_value([cid]).run()
     next(x for x in at.button if x.label=='Freeze portfolio lesson version').click().run()
     assert len(mem.list_versions())==1 and not at.exception
-    at.selectbox(key='aegis_workspace').select('Strategy Backtests').run()
+    at.radio(key='aegis_workspace').set_value('E2E C2 Simulation').run()
+    at.radio(key='c2_session_view').set_value('Start new C2 session').run()
     select=next(x for x in at.selectbox if x.label=='Frozen portfolio lesson version')
     assert len(select.options)==2
     select.select(select.options[1]).run()

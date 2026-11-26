@@ -13,7 +13,10 @@ RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{5,79}$")
 
 def ledger_root() -> Path:
     configured = os.getenv("AEGIS_CAPSTONE_LEDGER_DIR")
-    return Path(configured).resolve() if configured else (ROOT / "reports" / "capstone_runs").resolve()
+    if configured:
+        return Path(configured).resolve()
+    data = Path(os.getenv("AEGIS_DATA_DIR", str(ROOT / "data"))).resolve()
+    return (data / "capstone_runs").resolve()
 
 
 def _run_dir(run_id: str) -> Path:

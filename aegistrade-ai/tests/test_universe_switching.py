@@ -148,8 +148,7 @@ def test_ui_selects_and_activates_prepared_universe_without_generation(tmp_path,
     monkeypatch.setattr(requests,'get',get);monkeypatch.setattr(requests,'post',post)
     at=AppTest.from_file(Path(__file__).resolve().parents[1]/'app/ui.py',default_timeout=30).run()
     assert at.selectbox(key='market_universe_choice').options==[u.profile(k)['name'] for k in u.PROFILES]
-    at.selectbox(key='market_universe_choice').select('research30').run()
-    next(x for x in at.checkbox if x.label.startswith('Use this provisional')).check().run()
+    at.selectbox(key='market_universe_choice').select(u.profile('research30')['name']).run()
     next(x for x in at.button if x.label=='Use downloaded NSE data').click().run()
     assert not at.exception
     assert len(client.get('/market/universe').json()['symbols'])==30
@@ -167,7 +166,7 @@ def test_ui_unprepared_profile_has_protected_preparation_control(tmp_path,monkey
         return SimpleNamespace(ok=r.status_code<400,status_code=r.status_code,text=r.text,json=r.json)
     monkeypatch.setattr(requests,'get',get)
     at=AppTest.from_file(Path(__file__).resolve().parents[1]/'app/ui.py',default_timeout=30).run()
-    at.selectbox(key='market_universe_choice').select('nifty100').run()
+    at.selectbox(key='market_universe_choice').select(u.profile('nifty100')['name']).run()
     assert not at.exception
-    assert next(x for x in at.button if x.label=='Prepare selected universe').disabled
+    assert next(x for x in at.button if x.label=='Download Universe').disabled
     assert not any(x.label=='Use downloaded NSE data' for x in at.button)

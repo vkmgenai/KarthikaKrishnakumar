@@ -150,6 +150,19 @@ class LessonReviewRequest(BaseModel):
     decision:str
     reason:str
 
+class CapstoneReviewUpload(BaseModel):
+    kind:str=Field(pattern='^(development|heldout|security)$')
+    filename:str=Field(min_length=1,max_length=180)
+    jsonl:str=Field(min_length=2,max_length=12000000)
+
+class CapstoneExperimentLaunch(BaseModel):
+    experiment:str=Field(pattern='^(E1|E2|E3|E4)$')
+    dataset_id:str|None=Field(default=None,max_length=160)
+    repeats:int=Field(default=1,ge=1,le=3)
+    consent_paid:bool=False
+    requested_by:str=Field(min_length=2,max_length=120)
+    request_note:str=Field(default='',max_length=500)
+
 
 def _graph(ctx:dict):
     from aegistrade.workflow import build_trade_graph
@@ -246,7 +259,8 @@ def health():
             'c2_routes':['EMA_TREND','EMA_PULLBACK','RSI_REVERSION','BREAKOUT','SMC'],'c2_research_candidates_default':3,
             'c2_required_before_order':True,'company_research_required':True,'company_decision_cutoff':'15:30 Asia/Kolkata on signal date',
             'c2_architecture':'supervisor + market/strategy/critic specialists','max_calls_per_agent_case':8,
-            'capstone_evaluation_viewer_supported':True}
+            'capstone_evaluation_viewer_supported':True,'capstone_evaluation_launcher_supported':True,
+            'capstone_review_upload_supported':True}
 
 @app.get('/evaluation/capstone/runs')
 def capstone_evaluation_runs():
@@ -268,6 +282,43 @@ def capstone_evaluation_report(run_id:str):
     except FileNotFoundError:raise HTTPException(404,'Capstone experiment report not found') from None
     except ValueError as exc:raise HTTPException(422,str(exc)) from None
     return FileResponse(path,media_type='application/json',filename=f'aegistrade_capstone_{run_id}.json')
+
+@app.get('/evaluation/capstone/datasets')
+def capstone_evaluation_datasets():
+    from app.capstone_evaluation import catalogue
+    return catalogue()
+
+@app.get('/evaluation/capstone/guide')
+def capstone_evaluation_guide():
+    path=Path(__file__).resolve().parents[1]/'docs'/'AegisTrade_E1_E4_UI_Experiment_and_Review_Guide.docx'
+    if not path.is_file():raise HTTPException(404,'Experiment guide has not been generated')
+    return FileResponse(path,media_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        filename='AegisTrade_E1_E4_UI_Experiment_and_Review_Guide.docx')
+
+@app.get('/evaluation/capstone/review-template/{kind}')
+def capstone_review_template(kind:str):
+    from app.capstone_evaluation import review_page
+    try:path=review_page(kind)
+    except FileNotFoundError:raise HTTPException(404,'Review page has not been generated') from None
+    except ValueError as exc:raise HTTPException(422,str(exc)) from None
+    return FileResponse(path,media_type='text/html',filename=path.name)
+
+@app.post('/evaluation/capstone/datasets/upload')
+def capstone_review_upload(body:CapstoneReviewUpload,x_reviewer_token:str|None=Header(default=None)):
+    auth(x_reviewer_token)
+    from app.capstone_evaluation import freeze_review
+    try:return freeze_review(body.kind,body.jsonl.encode('utf-8'),body.filename)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from None
+
+@app.post('/evaluation/capstone/launch')
+def capstone_experiment_launch(body:CapstoneExperimentLaunch,x_reviewer_token:str|None=Header(default=None)):
+    auth(x_reviewer_token)
+    if body.experiment!='E4':
+        try:require_backend_ready()
+        except RuntimeError as exc:raise HTTPException(503,str(exc)) from None
+    from app.capstone_evaluation import launch
+    try:return launch(body.experiment,body.dataset_id,body.repeats,body.consent_paid,body.requested_by,body.request_note)
+    except (ValueError,FileNotFoundError) as exc:raise HTTPException(422,str(exc)) from None
 
 @app.get('/market/universe')
 def universe():
