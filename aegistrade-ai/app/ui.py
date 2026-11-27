@@ -85,6 +85,42 @@ def post(path: str, payload: dict, reviewer_token: str = "", timeout: int = 90):
     return response.json()
 
 
+def render_ragas_evaluation(source: str, run_id: str, reviewer_token: str):
+    """Run a bounded, explicitly authorized RAGAS evaluation of this saved run."""
+    with st.expander('RAGAS metrics for this saved run',expanded=False):
+        st.caption('Scores are attached to this run ID and retained beside its saved result. Judge metrics make external model calls; Recall@5 runs on the labeled retrieval development set for this run’s corpus and retrieval mode.')
+        max_examples=st.number_input('Saved retrieval traces to score',min_value=1,max_value=50,value=5,step=1,key='ragas_samples_'+source+'_'+run_id)
+        consent=st.checkbox('I authorize the RAGAS judge calls for this saved run',key='ragas_consent_'+source+'_'+run_id)
+        if st.button('Run RAGAS evaluation',key='ragas_run_'+source+'_'+run_id,
+                     disabled=not (reviewer_token and consent)):
+            try:
+                with st.spinner('Scoring saved C2 traces and the matching retrieval index...'):
+                    report=post('/evaluation/ragas/run',{'source':source,'run_id':run_id,
+                        'max_examples':int(max_examples),'consent_to_paid_calls':True},
+                        reviewer_token,timeout=1800)
+                st.session_state['ragas_report_'+source+'_'+run_id]=report
+                st.success(f"Saved RAGAS report for run {run_id} ({report['examples']} traces scored).")
+            except Exception as exc:
+                fail('RAGAS could not evaluate this saved run.',exc)
+        report=st.session_state.get('ragas_report_'+source+'_'+run_id)
+        if report is None:
+            response=requests.get(f'{API}/evaluation/ragas/result/{quote(source,safe="")}/{quote(run_id,safe="")}',timeout=15)
+            if response.ok:report=response.json()
+            elif response.status_code!=404:
+                try:fail('Could not load the saved RAGAS report.',APIError.from_response(response))
+                except Exception:fail('Could not load the saved RAGAS report.')
+        if report:
+            labels=(('Recall@5','recall_at_5'),('Faithfulness','faithfulness'),('Hallucination Rate','hallucination_rate'),
+                    ('Context precision','context_precision'),('Context recall','context_recall'),('Noise sensitivity','noise_sensitivity'))
+            cols=st.columns(3)
+            for index,(label,key) in enumerate(labels):
+                value=report.get('metrics',{}).get(key)
+                cols[index%3].metric(label,'—' if value is None else f'{float(value):.1%}')
+            st.caption(f"{report.get('examples',0)} / {report.get('available_trace_examples', report.get('examples', 0))} available traces scored · {report.get('retrieval_mode','manual')} retrieval · model {report.get('model','unknown')} · {report.get('executed_at_utc','')}")
+            st.info('Faithfulness and noise sensitivity use all successful policy, market, company, dated-web, and strategy-check observations saved with the run. Context precision/recall stay scoped to the policy passages retrieved for each query. “Unsupported by recorded evidence” is 1 − faithfulness; it is a proxy, not a verified factual-error rate. Failed or missing evidence calls are not available to support claims.')
+            if report.get('label_note'):st.caption(report['label_note'])
+
+
 def fail(message: str, error: Exception | None = None):
     if isinstance(error,APIError):
         st.error(message+' '+error.detail)
@@ -706,6 +742,8 @@ with content_column:
                 st.caption('Result universe: '+str(result['data_provenance'].get('universe_name') or result['data_provenance']['universe_id']))
             c2_result='model_usage' in result
             result_flow=result.get('research_flow','C2')
+            if c2_result and result_flow=='C2' and str(result.get('status','')).startswith('COMPLETED'):
+                render_ragas_evaluation('c2_portfolio',str(result['run_id']),reviewer_token)
             if not (c2_result and result_flow=='C2'):
                 st.markdown('#### Results — '+result_flow+' historical portfolio' if c2_result else '#### Results — C0 Technical baseline')
             if c2_result and result_flow=='C1':st.caption('Evidence-first single-agent research, followed by code SMC checks. No independent LLM critic. NO_SMC_SIGNAL means evidence passed but price structure did not qualify.')
@@ -1004,6 +1042,8 @@ with content_column:
             st.caption(f"Run {experiment['run_id']} | Status: {experiment.get('status','COMPLETED')} | Model: {experiment['model']} | Call budget: {experiment['max_possible_paid_calls']}")
             summary=pd.DataFrame(experiment.get("summary",[]))
             outputs=experiment.get("outputs",[])
+            if experiment.get('status','COMPLETED')=='COMPLETED' and any(x.get('config')=='C2' and x.get('tool_trace') for x in outputs):
+                render_ragas_evaluation('multiagent',str(experiment['run_id']),reviewer_token)
             st.write('**Primary comparison — C1 single agent versus C2 multi-agent team**')
             capability=architecture_capability_rows(summary,outputs)
             render_table([r for r in capability if not r['Architecture'].startswith('C0')],
@@ -1190,6 +1230,8 @@ with content_column:
             except Exception as exc:fail('Could not load the selected experiment.',exc);st.stop()
             manifest=detail.get('manifest',{});cfg=manifest.get('configuration',{})
             provenance=manifest.get('provenance',{})
+            if manifest.get('status')=='COMPLETED' and cfg.get('experiment') in {'E1','E2','E3'}:
+                render_ragas_evaluation('capstone',str(run_id),reviewer_token)
             a,b,c,d=st.columns(4)
             a.metric('Experiment',cfg.get('experiment','UNKNOWN'))
             b.metric('Status',manifest.get('status','UNKNOWN'))

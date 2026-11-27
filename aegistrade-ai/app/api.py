@@ -6,8 +6,8 @@ from datetime import timedelta,date,datetime,timezone
 import pandas as pd
 from fastapi import FastAPI,HTTPException,Header
 from fastapi.responses import StreamingResponse,HTMLResponse,FileResponse
-from pydantic import BaseModel,Field
-from prometheus_client import Counter,Histogram,generate_latest,CONTENT_TYPE_LATEST
+from pydantic import BaseModel,Field,ConfigDict,model_validator
+from prometheus_client import Counter,Histogram,Gauge,generate_latest,CONTENT_TYPE_LATEST
 from starlette.responses import Response
 from aegistrade.market import synthetic_market,download_nse_history
 from aegistrade.strategies import prepare_indicators,entry_signal,chosen_strategy
@@ -33,6 +33,10 @@ approved=Counter('aegis_trade_approved_total','Approved simulated proposals')
 simulations_total=Counter('aegis_simulations_total','Completed historical simulations')
 research_completed_total=Counter('aegis_research_experiments_total','Completed C0 C1 C2 research experiments',['configuration'])
 research_llm_attempts_total=Counter('aegis_research_model_calls_total','Research inference units attempted; see selected backend budget unit',['configuration'])
+ragas_score=Gauge('aegis_ragas_score','RAGAS and retrieval scores (0-1) by saved run',['source','run_id','metric'])
+ragas_examples=Gauge('aegis_ragas_examples','Number of RAGAS trace examples scored by saved run',['source','run_id'])
+ragas_available_examples=Gauge('aegis_ragas_available_examples','Number of available RAGAS trace examples by saved run',['source','run_id'])
+ragas_last_run=Gauge('aegis_ragas_last_run_timestamp_seconds','Unix timestamp of the latest RAGAS evaluation by saved run',['source','run_id'])
 
 _market_lock=threading.RLock()
 _frame=None
@@ -121,6 +125,54 @@ def auth(token: str|None):
     secret=os.getenv('AEGIS_REVIEWER_TOKEN','')
     if not check_reviewer_token(token or '',secret):
         raise HTTPException(403,'Reviewer token missing or invalid; set AEGIS_REVIEWER_TOKEN (12+ chars)')
+
+class RagasEvaluationReport(BaseModel):
+    model_config=ConfigDict(extra='allow')
+    source:str
+    run_id:str=Field(min_length=6,max_length=80,pattern=r'^[A-Za-z0-9_-]+$')
+    executed_at_utc:str
+    model:str
+    examples:int=Field(gt=0,le=10000)
+    metrics:dict[str,float]
+    label_note:str=''
+
+    @model_validator(mode='after')
+    def validate_metrics(self):
+        if self.source not in {'c2_portfolio','multiagent','capstone','manual'}:
+            raise ValueError('source must be c2_portfolio, multiagent, capstone, or manual')
+        expected={'faithfulness','hallucination_rate','recall_at_5','context_precision','context_recall','noise_sensitivity'}
+        if set(self.metrics)!=expected:
+            raise ValueError('metrics must include faithfulness, hallucination_rate, recall_at_5, context_precision, context_recall, noise_sensitivity')
+        if any(not 0.0<=value<=1.0 for value in self.metrics.values()):
+            raise ValueError('all evaluation metrics must be in [0, 1]')
+        return self
+
+def _publish_ragas_report(report:dict):
+    source,run_id=report['source'],report['run_id']
+    for metric,value in report['metrics'].items():ragas_score.labels(source,run_id,metric).set(value)
+    ragas_examples.labels(source,run_id).set(report['examples'])
+    if report.get('available_trace_examples') is not None:
+        ragas_available_examples.labels(source,run_id).set(report['available_trace_examples'])
+    try:
+        executed=datetime.fromisoformat(report['executed_at_utc'].replace('Z','+00:00'))
+        ragas_last_run.labels(source,run_id).set(executed.timestamp())
+    except (TypeError,ValueError):
+        ragas_last_run.labels(source,run_id).set(datetime.now(timezone.utc).timestamp())
+
+def _load_saved_ragas_reports():
+    paths=[]
+    paths.extend((DATA/'c2_portfolio_runs').glob('*/ragas_evaluation.json'))
+    paths.extend((DATA/'research_runs').glob('*.ragas.json'))
+    paths.extend((DATA/'ragas_evaluations'/'manual').glob('*.json'))
+    try:
+        from app.capstone_ledger import ledger_root
+        paths.extend(ledger_root().glob('*/ragas_evaluation.json'))
+    except Exception:pass
+    for path in paths:
+        try:_publish_ragas_report(json.loads(path.read_text(encoding='utf-8')))
+        except (OSError,ValueError,KeyError,TypeError):continue
+
+_load_saved_ragas_reports()
 
 class StartRequest(BaseModel):
     symbol:str|None=None
@@ -478,6 +530,72 @@ def all_lessons():
 @app.get('/metrics')
 def metrics():
     return Response(generate_latest(),media_type=CONTENT_TYPE_LATEST)
+
+@app.post('/evaluation/ragas')
+def publish_ragas_evaluation(body:RagasEvaluationReport,x_reviewer_token:str|None=Header(default=None)):
+    """Publish externally computed metrics to the matching saved-run series."""
+    auth(x_reviewer_token)
+    snapshot=body.model_dump()
+    from evaluation.ragas_service import evaluation_path
+    try:path=evaluation_path(snapshot['source'],snapshot['run_id'],DATA)
+    except (ValueError,FileNotFoundError) as exc:raise HTTPException(422,str(exc)) from None
+    path.parent.mkdir(parents=True,exist_ok=True)
+    temporary=path.with_suffix('.tmp')
+    temporary.write_text(json.dumps(snapshot,indent=2)+'\n',encoding='utf-8')
+    temporary.replace(path)
+    _publish_ragas_report(snapshot)
+    return {'published':True,'examples':body.examples,'metrics':body.metrics}
+
+class RagasEvaluationRequest(BaseModel):
+    source:str
+    run_id:str=Field(min_length=6,max_length=80,pattern=r'^[A-Za-z0-9_-]+$')
+    max_examples:int=Field(default=10,ge=1,le=50)
+    consent_to_paid_calls:bool=False
+
+@app.post('/evaluation/ragas/run')
+def run_saved_ragas_evaluation(body:RagasEvaluationRequest,x_reviewer_token:str|None=Header(default=None)):
+    """Evaluate saved C2/multi-agent/capstone traces after explicit consent."""
+    auth(x_reviewer_token)
+    if body.source not in {'c2_portfolio','multiagent','capstone'}:
+        raise HTTPException(422,'Select a saved C2 portfolio, multi-agent, or capstone run')
+    if not body.consent_to_paid_calls:
+        raise HTTPException(400,'Explicit consent to RAGAS judge calls is required')
+    api_key=os.getenv('AEGIS_RAGAS_API_KEY') or os.getenv('OPENROUTER_API_KEY')
+    if not api_key:
+        raise HTTPException(503,'Set AEGIS_RAGAS_API_KEY or OPENROUTER_API_KEY before invoking RAGAS')
+    model=os.getenv('AEGIS_RAGAS_MODEL') or os.getenv('OPENROUTER_MODEL','openai/gpt-4.1-mini')
+    base_url=os.getenv('AEGIS_RAGAS_BASE_URL','https://openrouter.ai/api/v1')
+    try:
+        from evaluation.ragas_service import evaluate_saved_run,evaluation_path
+        report=evaluate_saved_run(body.source,body.run_id,body.max_examples,
+            api_key=api_key,model=model,base_url=base_url,data_dir=DATA)
+        saved=RagasEvaluationReport.model_validate(report).model_dump()
+        path=evaluation_path(body.source,body.run_id,DATA)
+        path.parent.mkdir(parents=True,exist_ok=True)
+        temporary=path.with_suffix('.tmp')
+        temporary.write_text(json.dumps(saved,indent=2)+'\n',encoding='utf-8')
+        temporary.replace(path)
+        _publish_ragas_report(saved)
+        return saved
+    except ImportError as exc:
+        if getattr(exc,'name',None) in {'ragas','openai'}:
+            raise HTTPException(503,'Install evaluation dependencies with: python -m pip install -r requirements-evaluation.txt') from None
+        raise
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)) from None
+    except Exception as exc:
+        if type(exc).__name__=='IncompleteOutputException':
+            raise HTTPException(502,'The RAGAS judge returned an incomplete structured result. Retry with a higher AEGIS_RAGAS_MAX_OUTPUT_TOKENS value (default 4096), or choose a compatible judge model.') from None
+        raise HTTPException(502,f'RAGAS evaluation failed: {type(exc).__name__}') from None
+
+@app.get('/evaluation/ragas/result/{source}/{run_id}')
+def saved_ragas_evaluation(source:str,run_id:str):
+    from evaluation.ragas_service import evaluation_path
+    try:path=evaluation_path(source,run_id,DATA)
+    except (ValueError,FileNotFoundError) as exc:raise HTTPException(422,str(exc)) from None
+    if not path.is_file():raise HTTPException(404,'No RAGAS evaluation is saved for this run')
+    try:return json.loads(path.read_text(encoding='utf-8'))
+    except (OSError,ValueError):raise HTTPException(500,'Saved RAGAS report is unreadable') from None
 
 
 @app.post('/simulation/run')

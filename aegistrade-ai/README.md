@@ -68,7 +68,7 @@ cd /path/to/aegistrade-ai
 bash scripts/start_unix.sh
 ```
 
-This performs the same actions using a local `.venv`.
+This performs the same actions using a local `.venv`. When Docker Compose is available, it also starts Prometheus and Grafana alongside the local app.
 
 **Open these local addresses:**
 
@@ -78,6 +78,7 @@ This performs the same actions using a local `.venv`.
 | API landing page | http://127.0.0.1:8000/ | Links to dashboard, API documentation and health |
 | FastAPI backend | http://127.0.0.1:8000/docs | Interactive API documentation |
 | API health | http://127.0.0.1:8000/health | Connection check |
+| Grafana | http://127.0.0.1:3000 | Monitoring dashboards (Docker required) |
 
 To use **Approve / Edit / Reject**, copy `AEGIS_REVIEWER_TOKEN` from your private, ignored `.env` into the Streamlit sidebar. **Do not paste this secret in GitHub or screenshots.**
 
@@ -341,3 +342,23 @@ All configured universes share a dated 103-stock source library. View **Policy K
 ### Capstone comparison UI (current)
 
 Strategy Backtests can clear the displayed saved run and begin or resume a C2 portfolio session. Its optional `HUMAN_EVIDENCE_OVERRIDE` study reuses the completed C2 trace and therefore adds no duplicate research calls. AI Agent Experiments owns the same-case architecture ablation: C1 versus C2 is primary and C0 is the deterministic reference. The minimum-bar evidence matrix remains in Capstone Evaluation rather than cluttering the experiment page. See the [simplified UI guide](docs/SIMPLIFIED_UI_DEMO_GUIDE.md).
+
+### RAGAS evaluation and Grafana metrics
+
+`aegistrade/knowledge.py` implements retrieval over `knowledge/corpus.jsonl`; `mcp_servers/knowledge_server.py` serves retrieved passages and IDs to the agent. The labeled retrieval cases in `evaluation/retrieval/queries_expanded_dev.jsonl` support Recall@5, but do not contain generated answers, so faithfulness and answer-based RAGAS scores require captured query/answer traces with independently reviewed references.
+
+Install the optional judge dependencies in the project environment with `python -m pip install -r requirements-evaluation.txt`. On a completed saved run, use the **RAGAS metrics for this saved run** panel on **E2E C2 Simulation**, **Multi Agent Comparison**, or **Capstone Evaluation**. Choose the maximum number of saved retrieval traces to score and authorize the judge calls. Faithfulness and noise sensitivity use the saved answer plus all successful policy, market snapshot, company evidence, dated web research, and strategy check observations captured in that run's tool trace. Context precision/recall remain scoped to the policy passages retrieved for each query and the run's expected strategy labels. The derived unsupported-evidence rate (`1 - faithfulness`) is a proxy, not a verified factual-error rate; failed or missing evidence calls cannot support a claim. Recall@5 runs against the existing labeled retrieval development set using the run's corpus and retrieval mode; those labels are author-mapped and still need independent review. C0 and E4 runs have no C2 retrieval traces and cannot be scored this way.
+
+Each report is retained alongside its originating artifact: inside the C2 portfolio folder, beside a multi-agent run JSON, or inside a capstone run folder. The authenticated API exports scores with both `source` and `run_id` labels. In Grafana, select the evaluation source and saved run in the dropdowns to view its six RAGAS score cards. Prometheus must scrape the API after evaluation for the run to appear in the selectors.
+
+For an independent prepared JSONL, the command-line evaluator remains available. Each record must include `id`, `user_input`, actual `response`, independently prepared `reference`, ordered `retrieved_contexts`, matching ordered `retrieved_context_ids` (exactly five), and human-reviewed `reference_context_ids`. Context strings and IDs must correspond to the knowledge MCP output. Do not fabricate answer/reference pairs from the corpus to generate evaluation scores.
+
+Set `AEGIS_RAGAS_API_KEY` (or reuse `OPENROUTER_API_KEY`) and `AEGIS_REVIEWER_TOKEN` in `.env`, then run:
+
+```bash
+python -m evaluation.run_ragas_eval --input path/to/rag_traces.jsonl
+```
+
+The command-line evaluator computes RAGAS Faithfulness, Context Precision, Context Recall and Noise Sensitivity, plus ID-based Recall@5. Hallucination rate is reported as `1 - faithfulness`. It publishes a separate `manual` run series to Prometheus unless `--no-publish` is set. The judge uses the configured OpenRouter-compatible endpoint/model and makes paid evaluation calls. Results depend on trace quality, expected labels, retrieval labels and judge behavior.
+
+RAGAS structured judge outputs allow 4096 tokens by default. If the provider still truncates a judge response, set `AEGIS_RAGAS_MAX_OUTPUT_TOKENS=8192` in `.env` and restart the API before retrying.
