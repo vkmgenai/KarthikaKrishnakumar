@@ -277,6 +277,23 @@ async def _run(snapshot,config,model,max_calls,max_output_tokens,lessons,tools_f
                                 permitted.add(web['citation_id'])
                             correction=(' company.citations may use only these exact readable/assessment-eligible IDs: '
                                 +', '.join(sorted(permitted))+'. Do not cite an attempted insufficient WEBSCAN for a SUFFICIENT assessment.')
+                        if role in {'strategy','single'} and last_failure['code']=='PORTFOLIO_ACTION_CONFLICT':
+                            required_action=('SCREEN' if evidence.research_purpose=='COMPANY_SCREEN' else
+                                'HOLD or EXIT' if evidence.research_purpose=='HOLDING_REVIEW' else 'ENTER')
+                            correction=(f' research_purpose is {evidence.research_purpose}; portfolio_action must be {required_action}. '
+                                'Do not change the locked purpose or invent a different lifecycle state.')
+                        if role in {'strategy','single'} and last_failure['code']=='STRATEGY_ROUTE_CONFLICT':
+                            correction=(f' The code-approved strategy route is exactly {approved_route(evidence.regime)}. '
+                                'Use that route when evidence supports execution; otherwise preserve the evidence limitation and let the deterministic guard block the case.')
+                        if last_failure['code']=='OUTPUT_SCHEMA_INVALID':
+                            correction=(' Return only fields declared by the supplied JSON schema. '
+                                'For a single-agent company assessment, breakout_evidence belongs inside company and must be null or the typed object; never add undeclared fields.')
+                        if role in {'market','single','critic'} and last_failure['code'] in {
+                            'BREAKOUT_QUOTE_UNGROUNDED','BREAKOUT_SOURCE_QUOTE_REQUIRED',
+                            'BREAKOUT_BENEFIT_UNSUPPORTED','BREAKOUT_EVIDENCE_REQUIRED'}:
+                            correction=(' A BREAKOUT claim needs one exact contiguous quote from an observed readable dated source, '
+                                'with its exact document ID and a completed benefit metric. Plans, forecasts and generic announcements do not qualify. '
+                                'Never manufacture support; retain the limitation so the final guard can block safely.')
                         messages.append({'role':'user','content':'Code validation failed: '+last_failure['message']+'.'+correction+' Return the corrected complete JSON using the same evidence. String limits count characters, not tokens. Preserve the assessment status and material risks unless the observed evidence justifies a change; do not invent evidence or shorten by silently dropping risks.'})
                 raise ValueError('Specialist correction budget exhausted')
 

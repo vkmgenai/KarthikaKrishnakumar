@@ -22,6 +22,9 @@ services:
     command: streamlit run app/ui.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
     environment:
       AEGIS_API_URL: http://api:8000
+      # The dashboard sends this server-side credential when the reviewer
+      # changes inference providers or performs another governed action.
+      # OpenRouter/CLI credentials remain confined to the API container.
       AEGIS_REVIEWER_TOKEN: ${AEGIS_REVIEWER_TOKEN}
     ports:
       - "127.0.0.1:8501:8501"

@@ -1,0 +1,15 @@
+{
+  "count": 10,
+  "currently_runnable": false,
+  "families": [
+    "BHARTIARTL/TREND",
+    "ITC/BREAKOUT"
+  ],
+  "generated_at_utc": "2026-11-26T12:42:30.920044+00:00",
+  "label_policy": "Expected strategy and blocked status are intentionally withheld. A human must inspect the locked snapshot and dated evidence.",
+  "official_evaluation_dataset": false,
+  "purpose": "EDUCATIONAL_ONLY",
+  "schema": "aegistrade-agentic-review-templates-v1",
+  "selection_policy": "Five evenly spaced weekday cases per symbol/regime family, limited to dates with a cached exchange-scan evidence pack; model outcomes and future returns are not used.",
+  "sha256": "bb393d3fee1d6d65701bda8f1cd3f42d145b37b2b08a9e33b4811cb99e35f5bf"
+}

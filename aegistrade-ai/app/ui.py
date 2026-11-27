@@ -461,7 +461,7 @@ with content_column:
         ending=date.fromisoformat(defaults.get('requested_end') or universe['last_date'])
         starting=date.fromisoformat(defaults.get('requested_start') or (pd.Timestamp(ending)-pd.DateOffset(years=5)).date().isoformat())
         if chosen:
-            with st.expander('Prepare or resume this universe',expanded=True):
+            with st.expander('Prepare or resume this universe',expanded=False):
                 st.caption('Downloads public NSE data only, reusing validated history where possible. No LLM calls and no automatic activation. Newer listings can have shorter disclosed histories; code still requires indicator warm-up.')
                 start=st.date_input('Dataset evaluation start',value=starting,key='dataset_start_'+chosen)
                 end=st.date_input('Dataset evaluation end',value=ending,key='dataset_end_'+chosen)
@@ -1186,10 +1186,24 @@ with content_column:
             if experiment=='E2':st.caption('The compatible security dataset contains 32 attacks and ten clean controls; both defence configurations use identical cases.')
             if experiment=='E3':
                 try:
-                    lesson_versions=get('/portfolio-lessons').get('versions',[])
-                except Exception:lesson_versions=[]
-                if lesson_versions:st.success('A frozen reviewed lesson version is available for the memory-ON arm.')
-                else:st.warning('E3 requires a frozen reviewed lesson version from Learning & Lessons.')
+                    e3_lesson_state=get('/lessons')
+                    e3_memory_manifest=e3_lesson_state.get('frozen')
+                except Exception:
+                    e3_lesson_state={};e3_memory_manifest=None
+                e3_memory_ready=bool(e3_memory_manifest and int(e3_memory_manifest.get('count') or 0)>0)
+                if e3_memory_ready:
+                    st.success('E3 reviewed research memory is frozen and ready. The experiment automatically runs paired memory-OFF and memory-ON arms.')
+                    st.caption('Accepted lessons: '+str(e3_memory_manifest.get('count'))+
+                        ' · SHA-256: '+str(e3_memory_manifest.get('sha256',''))[:16]+
+                        '… · Reviewer: '+str(e3_memory_manifest.get('reviewer','unknown'))+
+                        ' · Frozen: '+str(e3_memory_manifest.get('frozen_at','unknown')))
+                elif e3_memory_manifest:
+                    st.warning('The Reviewed Lessons playbook is frozen but contains no accepted lessons. E3 requires at least one accepted regime or grounding lesson.')
+                else:
+                    st.warning('E3 requires an accepted and frozen Reviewed Lessons playbook from Learning & Lessons → Reviewed lessons. Portfolio simulation lessons do not enable E3.')
+                if selected_dataset:
+                    st.caption(str(case_count)+' cases × 2 memory arms × 8 calls × '+str(repeats)+
+                        ' repetition'+('' if int(repeats)==1 else 's')+' = '+str(maximum)+' maximum inference calls.')
             requester=st.text_input('Requested and authorized by',value='',placeholder='Your name',key='capstone_launch_requester')
             note=st.text_input('Experiment purpose',value='',placeholder='Example: frozen 20-case development E1',key='capstone_launch_note')
             consent=True if experiment=='E4' else st.checkbox(f'I authorize up to {maximum} external inference calls for this frozen run',value=False,key='capstone_launch_consent')
@@ -1198,7 +1212,7 @@ with content_column:
                 st.caption('Provider/model: '+str(inference.get('backend','unknown'))+' / '+str(inference.get('model','unknown'))+' · output-token usage and provider billing are retained when returned.')
             ready=bool(reviewer_token and len(requester.strip())>=2)
             if experiment!='E4':ready=ready and selected_dataset is not None and consent and bool(health.get('llm_experiments_enabled'))
-            if experiment=='E3':ready=ready and bool(locals().get('lesson_versions',[]))
+            if experiment=='E3':ready=ready and bool(locals().get('e3_memory_ready',False))
             if st.button('Launch frozen experiment in background',type='primary',disabled=not ready,key='capstone_launch_button'):
                 try:
                     launched=post('/evaluation/capstone/launch',{'experiment':experiment,

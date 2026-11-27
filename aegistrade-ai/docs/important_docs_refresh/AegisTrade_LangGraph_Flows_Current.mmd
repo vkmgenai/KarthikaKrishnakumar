@@ -1,0 +1,16 @@
+flowchart TB
+  subgraph C1["C1 same-budget single agent"]
+    C1S([START]) --> C1A[Single tool-using agent] --> C1G[Typed deterministic guard] --> C1E([END])
+    C1A <--> C1T[(MCP read tools)]
+  end
+  subgraph C2["C2 supervisor and specialists"]
+    C2S([START]) --> P[Supervisor plan] --> M[Market specialist] --> ST[Strategy specialist]
+    ST --> V{Graph validation}
+    V -->|invalid; bounded| ST
+    V -->|valid| CR[Independent critic] --> G[Final deterministic guard] --> C2E([END])
+  end
+  subgraph PF["C2 checkpointed portfolio"]
+    PS([START / restore]) --> X[Execute historical session] --> R[Invoke C2 research subgraph] --> Q{Conditional route}
+    Q -->|eligible evidence block| H[[interrupt HUMAN_EVIDENCE_OVERRIDE]] --> RS[Command resume] --> X
+    Q -->|continue / safe pause / complete| PE([Persist checkpoint / END])
+  end
