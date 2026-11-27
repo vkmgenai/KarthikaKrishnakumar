@@ -23,8 +23,6 @@ def test_c1_portfolio_is_hidden_from_new_run_ui_but_evaluation_baseline_remains(
     at.radio(key='aegis_workspace').set_value('E2E C2 Simulation').run()
     assert not any(x.key=='simulation_engine' for x in at.radio)
     assert not any(x.label=='Stock to compare' for x in at.selectbox)
-    assert at.radio(key='c2_session_view').value=='Open saved C2 run'
-    at.radio(key='c2_session_view').set_value('Start new C2 session').run()
     assert any(x.label=='Run C2 backtest' for x in at.button)
     at.radio(key='aegis_workspace').set_value('Multi Agent Comparison').run()
     experiment=next(x for x in at.selectbox if x.label=='Experiment configuration')

@@ -38,16 +38,12 @@ def test_changed_case_input_is_rejected(monkeypatch,tmp_path):
     else:raise AssertionError('tampered reviewed input was accepted')
 
 
-def test_browser_integer_normalization_does_not_change_immutable_input(monkeypatch,tmp_path):
+def test_immutable_comparison_accepts_integer_decimal_equivalence():
     from app import capstone_evaluation as ce
-    monkeypatch.setenv('AEGIS_DATA_DIR',str(tmp_path/'data'))
-    rows=[json.loads(x) for x in reviewed_development(ce).decode().splitlines()]
-    # JSON.parse/stringify in a browser emits 8368 instead of 8368.0.
-    assert rows[0]['input']['PriorHigh']==8368.0
-    rows[0]['input']['PriorHigh']=8368
-    raw=('\n'.join(json.dumps(x) for x in rows)+'\n').encode()
-    frozen=ce.freeze_review('development',raw,'browser-export.jsonl')
-    assert frozen['case_count']==20 and frozen['review_status']=='FROZEN'
+    assert ce._immutable_equal({'Close':8368,'nested':[618,74.0]},
+                               {'Close':8368.0,'nested':[618.0,74]})
+    assert not ce._immutable_equal({'Close':8369},{'Close':8368.0})
+    assert not ce._immutable_equal({'blocked':1},{'blocked':True})
 
 
 def test_api_upload_and_e4_launch_require_reviewer_token(monkeypatch,tmp_path):
@@ -91,3 +87,44 @@ def test_development_e1_launch_calculates_frozen_call_ceiling(monkeypatch,tmp_pa
     assert launched['maximum_inference_calls']==320
     assert captured['command'][captured['command'].index('--max-paid-calls')+1]=='320'
     assert captured['command'][captured['command'].index('--split')+1]=='development'
+
+
+def test_e3_rejects_missing_reviewed_lessons_even_if_dataset_is_ready(monkeypatch,tmp_path):
+    from app import capstone_evaluation as ce
+    monkeypatch.setenv('AEGIS_DATA_DIR',str(tmp_path/'data'))
+    monkeypatch.setenv('AEGIS_ENABLE_LLM_EXPERIMENTS','true')
+    frozen=ce.freeze_review('development',reviewed_development(ce),'reviewed.jsonl')
+    try:ce.launch('E3',frozen['dataset_id'],1,True,'Karthika','Development E3')
+    except ValueError as exc:assert 'frozen Reviewed Lessons playbook' in str(exc)
+    else:raise AssertionError('E3 launched without frozen Reviewed Lessons memory')
+
+
+def test_e3_accepts_frozen_reviewed_lessons_and_runs_paired_320_call_plan(monkeypatch,tmp_path):
+    from app import capstone_evaluation as ce
+    from aegistrade.lessons import ReviewedPlaybook
+    data=tmp_path/'data'
+    monkeypatch.setenv('AEGIS_DATA_DIR',str(data))
+    monkeypatch.setenv('AEGIS_ENABLE_LLM_EXPERIMENTS','true')
+    frozen=ce.freeze_review('development',reviewed_development(ce),'reviewed.jsonl')
+    book=ReviewedPlaybook(data/'reviewed_lessons.sqlite')
+    lesson_id=book.propose('regime','Check the approved regime before selecting a route.','When indicators conflict with the proposed strategy')
+    book.review(lesson_id,'ACCEPT','Supported by reviewed E1 development failures.')
+    manifest=book.freeze('Karthika');book.conn.close()
+    assert manifest['count']==1
+    captured={}
+    def completed(command,**kwargs):
+        captured['command']=command
+        return SimpleNamespace(returncode=0,stdout=json.dumps({'run_id':'20261126T000000-e3test00','status':'QUEUED'}),stderr='')
+    monkeypatch.setattr(ce.subprocess,'run',completed)
+    launched=ce.launch('E3',frozen['dataset_id'],1,True,'Karthika','Paired E3')
+    assert launched['maximum_inference_calls']==320
+    assert captured['command'][captured['command'].index('--experiment')+1]=='E3'
+    assert captured['command'][captured['command'].index('--max-paid-calls')+1]=='320'
+
+
+def test_capstone_ui_e3_uses_reviewed_lessons_not_portfolio_versions():
+    source=Path('app/ui.py').read_text()
+    block=source[source.index("if experiment=='E3':"):source.index("requester=st.text_input",source.index("if experiment=='E3':"))]
+    assert "get('/lessons')" in block
+    assert "get('/portfolio-lessons')" not in block
+    assert '2 memory arms' in block

@@ -28,8 +28,6 @@ def test_ui_keeps_c2_portfolio_and_agent_comparison_separate(monkeypatch,tmp_pat
     at.radio(key='aegis_workspace').set_value('E2E C2 Simulation').run()
     assert not at.exception
     assert not any(x.key=='simulation_engine' for x in at.radio)
-    assert at.radio(key='c2_session_view').value=='Open saved C2 run'
-    at.radio(key='c2_session_view').set_value('Start new C2 session').run()
     assert any(x.label=='Run C2 backtest' for x in at.button)
     assert not any(x.label=='Run C0 backtest' for x in at.button)
     at.radio(key='aegis_workspace').set_value('Multi Agent Comparison').run()
@@ -101,8 +99,6 @@ def test_ui_c2_portfolio_requires_and_sends_paid_rule_consent(monkeypatch,tmp_pa
     at=AppTest.from_file(Path(__file__).resolve().parents[1]/'app'/'ui.py',default_timeout=30).run()
     at.radio(key='aegis_workspace').set_value('E2E C2 Simulation').run()
     assert not any(x.key=='simulation_engine' for x in at.radio)
-    assert at.radio(key='c2_session_view').value=='Open saved C2 run'
-    at.radio(key='c2_session_view').set_value('Start new C2 session').run()
     assert not any(x.label=='Initial stop loss (% below signal close)' for x in at.number_input)
     assert not any(x.label=='Slippage (basis points per transaction)' for x in at.number_input)
     assert not any(x.label=='Breakout risk per trade (%)' for x in at.number_input)

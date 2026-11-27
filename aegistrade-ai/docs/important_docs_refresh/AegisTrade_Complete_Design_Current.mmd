@@ -1,0 +1,9 @@
+flowchart TB
+  UI[1 Streamlit UI: six workspaces + bell] --> API[2 FastAPI typed control boundary]
+  API --> DATA[3 Frozen data, indicators, routes, dated company packs]
+  DATA --> LG[4 LangGraph C1, C2 and checkpointed portfolio]
+  LG --> MCP[5 Six least-privilege MCP servers + three inference adapters]
+  MCP --> GUARD[6 Schema, cutoff, citation, route, critic and failure gates]
+  GUARD --> EXEC[7 Historical execution + HUMAN_EVIDENCE_OVERRIDE]
+  EXEC --> STATE[8 Checkpoints, ledgers, traces, P&L and governed lessons]
+  STATE --> EVAL[9 C1/C2, Recall@5, grounding, reliability, security and CI evaluation]

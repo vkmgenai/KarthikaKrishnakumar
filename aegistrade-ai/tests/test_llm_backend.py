@@ -171,6 +171,14 @@ def test_market_output_schema_definitions_and_required_fields():
     Draft202012Validator(schema).validate({'kind':'tool_calls','content':None,'tool_calls':[{'name':'company_evidence','arguments':'{}'}]})
 
 
+def test_single_agent_schema_includes_typed_breakout_evidence():
+    payload=b.specialist_schema([{'role':'system','content':'Role: single research specialist\nTask: inspect.'}])
+    company=payload['$defs']['CompanyAssessment']
+    assert 'breakout_evidence' in company['properties']
+    assert 'breakout_evidence' in company['required']
+    assert 'BreakoutEvidence' in payload['$defs']
+
+
 def test_malformed_inner_json_records_stage_without_raw_private_output(monkeypatch):
     fake_cli(monkeypatch,{'kind':'final','content':'{"reason":"PRIVATE_MALFORMED','tool_calls':[]})
     client=b.CodexClient()
