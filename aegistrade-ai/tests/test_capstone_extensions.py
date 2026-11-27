@@ -1,5 +1,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from concurrent.futures import ThreadPoolExecutor
 import json
 import pytest
 from aegistrade.knowledge import PolicyRetriever,evaluate_retrieval
@@ -47,6 +48,19 @@ def test_reviewed_playbook_freeze():
         frozen=mem.freeze('human-reviewer')
         assert frozen['count']==1 and len(frozen['sha256'])==64
         with pytest.raises(ValueError):mem.propose('other','test','test condition')
+
+
+def test_reviewed_playbook_can_be_read_from_fastapi_worker_thread(tmp_path):
+    mem=ReviewedPlaybook(tmp_path/'lessons.db')
+    lesson=propose_failure_lesson('STALE_DATA')
+    lesson_id=mem.propose(lesson['topic'],lesson['lesson'],lesson['applies_when'])
+    mem.review(lesson_id,'ACCEPT','Matches the reviewed policy')
+    frozen=mem.freeze('human-reviewer')
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        rows=pool.submit(mem.all_lessons).result()
+        manifest=pool.submit(mem.freeze_info).result()
+    assert rows[0][0]==lesson_id
+    assert manifest==frozen
 
 
 def test_c0_requires_no_openrouter_key(monkeypatch):

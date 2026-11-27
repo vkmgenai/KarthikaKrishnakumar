@@ -10,10 +10,12 @@ from .memory import LessonStore
 class ReviewedPlaybook(LessonStore):
     def __init__(self,path='data/lessons.sqlite'):
         super().__init__(path)
-        self.conn.execute('CREATE TABLE IF NOT EXISTS playbook_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)')
-        self.conn.commit()
+        with self._lock:
+            self.conn.execute('CREATE TABLE IF NOT EXISTS playbook_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+            self.conn.commit()
     def _frozen(self) -> bool:
-        return self.conn.execute("SELECT value FROM playbook_meta WHERE key='frozen'").fetchone() is not None
+        with self._lock:
+            return self.conn.execute("SELECT value FROM playbook_meta WHERE key='frozen'").fetchone() is not None
     def propose(self, topic, text, applies_when):
         if self._frozen(): raise ValueError('Frozen playbook cannot be changed')
         return super().propose(topic,text,applies_when)
@@ -22,15 +24,17 @@ class ReviewedPlaybook(LessonStore):
         return super().review(lesson_id,decision,reason)
     def freeze(self,reviewer: str) -> dict:
         if not reviewer.strip(): raise ValueError('Reviewer required')
-        rows=self.conn.execute("SELECT id,topic,text,condition,reviewer_reason FROM lessons WHERE status='ACCEPTED' ORDER BY id").fetchall()
-        canon=json.dumps(rows,sort_keys=True,default=str)
-        digest=hashlib.sha256(canon.encode()).hexdigest()
-        data={'sha256':digest,'count':len(rows),'reviewer':reviewer,'frozen_at':datetime.now(timezone.utc).isoformat()}
-        self.conn.execute("INSERT OR REPLACE INTO playbook_meta(key,value) VALUES ('frozen',?)",(json.dumps(data),))
-        self.conn.commit()
+        with self._lock:
+            rows=self.conn.execute("SELECT id,topic,text,condition,reviewer_reason FROM lessons WHERE status='ACCEPTED' ORDER BY id").fetchall()
+            canon=json.dumps(rows,sort_keys=True,default=str)
+            digest=hashlib.sha256(canon.encode()).hexdigest()
+            data={'sha256':digest,'count':len(rows),'reviewer':reviewer,'frozen_at':datetime.now(timezone.utc).isoformat()}
+            self.conn.execute("INSERT OR REPLACE INTO playbook_meta(key,value) VALUES ('frozen',?)",(json.dumps(data),))
+            self.conn.commit()
         return data
     def freeze_info(self) -> dict|None:
-        row=self.conn.execute("SELECT value FROM playbook_meta WHERE key='frozen'").fetchone()
+        with self._lock:
+            row=self.conn.execute("SELECT value FROM playbook_meta WHERE key='frozen'").fetchone()
         return json.loads(row[0]) if row else None
     def retrieve(self,topic,condition_keywords:list[str]) -> list[dict]:
         lessons=self.accepted(topic)

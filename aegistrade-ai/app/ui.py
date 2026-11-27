@@ -425,7 +425,7 @@ with content_column:
         ending=date.fromisoformat(defaults.get('requested_end') or universe['last_date'])
         starting=date.fromisoformat(defaults.get('requested_start') or (pd.Timestamp(ending)-pd.DateOffset(years=5)).date().isoformat())
         if chosen:
-            with st.expander('Prepare or resume this universe',expanded=True):
+            with st.expander('Prepare or resume this universe',expanded=False):
                 st.caption('Downloads public NSE data only, reusing validated history where possible. No LLM calls and no automatic activation. Newer listings can have shorter disclosed histories; code still requires indicator warm-up.')
                 start=st.date_input('Dataset evaluation start',value=starting,key='dataset_start_'+chosen)
                 end=st.date_input('Dataset evaluation end',value=ending,key='dataset_end_'+chosen)
