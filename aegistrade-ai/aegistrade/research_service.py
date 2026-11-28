@@ -110,6 +110,7 @@ class ResearchSettings(BaseModel):
     start_date: date | None = None
     end_date: date | None = None
     consent_to_paid_calls: bool = False
+    auto_ragas: bool = False
     max_output_tokens_per_case: int = Field(default=3600, ge=2400, le=4800)
 
     selection_run_id: str|None = Field(default=None,pattern=r"^[0-9a-f]{32}$")
@@ -177,7 +178,7 @@ def select_cases(frame: pd.DataFrame, s: ResearchSettings, *, allowed_symbols=No
     return cases
 
 
-def execute_research(frame: pd.DataFrame, s: ResearchSettings, *, model: str|None=None, save_dir: Path | None = None, source: str|None=None, provenance:dict|None=None) -> dict:
+def execute_research(frame: pd.DataFrame, s: ResearchSettings, *, model: str|None=None, save_dir: Path | None = None, source: str|None=None, provenance:dict|None=None, on_case=None) -> dict:
     from .llm_backend import require_backend_ready,model_name,identity
     model=model_name(model)
     if needs_llm(s):
@@ -217,12 +218,19 @@ def execute_research(frame: pd.DataFrame, s: ResearchSettings, *, model: str|Non
                     context={'symbol':case['symbol'],'date':case['date']})
     modes = ["C0", "C1", "C2"] if s.configuration == "ALL" else [s.configuration]
     outputs = []
+    run_id = uuid.uuid4().hex
     for snapshot in cases:
         for config in modes:
             output = run_research_case(snapshot, config, model=model,
                                        max_calls=8, max_output_tokens=s.max_output_tokens_per_case,
                                        **({"lessons": approved_lessons} if s.use_memory else {}))
-            outputs.append({"snapshot":normalize(snapshot),"case_id": f"{snapshot['symbol']}-{snapshot['date']}", **normalize(output)})
+            normalized_output=normalize(output)
+            if config=="C2" and normalized_output.get("tool_trace"):
+                normalized_output["ragas_eligible"]=True
+            case_output={"snapshot":normalize(snapshot),"case_id": f"{snapshot['symbol']}-{snapshot['date']}", **normalized_output}
+            outputs.append(case_output)
+            if on_case and config=="C2" and normalized_output.get("ragas_eligible"):
+                on_case(run_id,case_output)
     forward_policy=attach_forward_outcomes(outputs,frame) if s.research_purpose=='ENTRY' else {
         'method':'NOT_APPLICABLE','interpretation':'Forward entry P&L is not computed for holding-review experiments.'}
     summary=[]
@@ -250,7 +258,7 @@ def execute_research(frame: pd.DataFrame, s: ResearchSettings, *, model: str|Non
                         "forward_return_pct_on_case_notional":round(100*sum(float(x.get('forward_outcome',{}).get('pnl') or 0) for x in rows if x.get('forward_outcome',{}).get('available'))/(FORWARD_OUTCOME_NOTIONAL*max(1,sum(bool(x.get('forward_outcome',{}).get('available')) for x in rows))),4),
                         "mean_latency_s": round(sum(latencies)/len(rows),3),"median_latency_s":round(latencies[len(latencies)//2],3),
                         "p95_latency_s":round(p95,3)})
-    result = normalize({"run_id": uuid.uuid4().hex,
+    result = normalize({"run_id": run_id,
                         "created_utc": datetime.now(timezone.utc).isoformat(),
                         "model": model if needs_llm(s) else "not_used",
                         "inference":identity(model=model) if needs_llm(s) else {'backend':'none','budget_unit':'none'},
@@ -271,6 +279,7 @@ def execute_research(frame: pd.DataFrame, s: ResearchSettings, *, model: str|Non
                         "forward_outcome_policy":forward_policy,
                         "max_possible_paid_calls": required_call_budget(s),
                         "summary":summary, "outputs":outputs,
+                        "ragas_auto_enabled":bool(s.auto_ragas),
                         "status":"COMPLETED",
                         "human_review_required":[],"human_decisions":[],
                         "disclaimer":"Research-only route audit. Not portfolio backtesting, investment advice, or order execution. Actual costs depend on provider usage."})

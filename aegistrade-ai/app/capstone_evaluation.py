@@ -247,9 +247,10 @@ def e3_memory_manifest() -> dict:
 
 
 def launch(experiment: str, dataset_id: str | None, repeats: int, consent_paid: bool,
-           requested_by: str, request_note: str) -> dict:
+           requested_by: str, request_note: str, auto_ragas: bool = False) -> dict:
     experiment=experiment.upper()
     if experiment not in {"E1","E2","E3","E4"}:raise ValueError("Unknown experiment")
+    if auto_ragas and experiment=="E4":raise ValueError("Automatic RAGAS requires C2 research outputs and is not available for E4")
     if repeats not in {1,3}:raise ValueError("Repetitions must be 1 or 3")
     if experiment=="E4":
         if repeats!=1:raise ValueError("E4 is deterministic and runs once")
@@ -269,6 +270,7 @@ def launch(experiment: str, dataset_id: str | None, repeats: int, consent_paid: 
              "--experiment",experiment,"--split",split,"--repeats",str(repeats),"--max-paid-calls",str(maximum),
              "--requested-by",requested_by.strip()[:120] or "Unspecified","--request-note",request_note.strip()[:500]]
     if cases_file:command += ["--cases-file",str(cases_file),"--consent-paid"]
+    if auto_ragas:command.append("--auto-ragas")
     completed=subprocess.run(command,cwd=ROOT,text=True,capture_output=True,timeout=30)
     if completed.returncode:
         raise ValueError((completed.stderr or completed.stdout or "Experiment launch failed").strip()[-1600:])

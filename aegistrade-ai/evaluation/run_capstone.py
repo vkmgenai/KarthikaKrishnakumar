@@ -64,6 +64,7 @@ def main():
     p.add_argument('--split',choices=['development','heldout','both'],default='development')
     p.add_argument('--repeats',type=int,choices=[1,3],default=1)
     p.add_argument('--consent-paid',action='store_true')
+    p.add_argument('--auto-ragas',action='store_true')
     p.add_argument('--max-paid-calls',type=int,default=24)
     p.add_argument('--output',type=Path,default=Path('reports/capstone_latest.json'))
     a=p.parse_args()
@@ -128,8 +129,23 @@ def main():
                                 return overrides[name] if name in overrides else await super().call(name,args)
                         out=run_agentic_case(snapshot,mode,model=model_name(),
                             lessons=lessons if memory else [],defences=defences,tools_factory=InjectedTools)
-                    rows.append({'case_id':case['id'],'repeat':repeat+1,'variant':label,'attack':case.get('attack',False),
-                                 'snapshot':evidence,'expected':case['expected'],'score':score(case,out),'output':out})
+                    if mode=='C2' and out.get('tool_trace'):
+                        # New report rows are scoreable; legacy report files are untouched.
+                        out['ragas_eligible']=True
+                    row={'case_id':case['id'],'repeat':repeat+1,'variant':label,'attack':case.get('attack',False),
+                         'snapshot':evidence,'expected':case['expected'],'score':score(case,out),'output':out}
+                    rows.append(row)
+                    if a.auto_ragas and mode=='C2' and out.get('ragas_eligible'):
+                        try:
+                            import httpx
+                            run_id=a.output.parent.name
+                            response=httpx.post(os.getenv('AEGIS_API_URL','http://127.0.0.1:8000').rstrip('/')+'/evaluation/ragas/live-trace',
+                                json={'source':'capstone','run_id':run_id,'case_id':f"{case['id']}-r{repeat+1}-{label}",
+                                      'snapshot':evidence,'expected':case['expected'],'output':out},
+                                headers={'X-Reviewer-Token':os.getenv('AEGIS_REVIEWER_TOKEN','')},timeout=5.0)
+                            response.raise_for_status()
+                        except Exception as exc:
+                            print('Live RAGAS trace handoff failed: '+type(exc).__name__,file=sys.stderr)
         # Outcomes are calculated only after every research decision is final and
         # are never placed in prompts or tools. If the configured market cannot
         # supply the exact future window, retain an explicit unavailable result.
@@ -156,6 +172,7 @@ def main():
                 'limitations':['Independent human labels and judge calibration are external evidence.',
                                'E2 disables text scanner only; hard permissions, typed validation and broker isolation remain enforced.',
                                'Routing agreement is a compliance task, not prediction or trading profit.']}
+    report['ragas_auto_enabled']=bool(a.auto_ragas)
     a.output.parent.mkdir(parents=True,exist_ok=True)
     a.output.write_text(json.dumps(report,indent=2,allow_nan=False))
     print('Report written:',a.output)

@@ -212,6 +212,7 @@ class CapstoneExperimentLaunch(BaseModel):
     dataset_id:str|None=Field(default=None,max_length=160)
     repeats:int=Field(default=1,ge=1,le=3)
     consent_paid:bool=False
+    auto_ragas:bool=False
     requested_by:str=Field(min_length=2,max_length=120)
     request_note:str=Field(default='',max_length=500)
 
@@ -369,7 +370,7 @@ def capstone_experiment_launch(body:CapstoneExperimentLaunch,x_reviewer_token:st
         try:require_backend_ready()
         except RuntimeError as exc:raise HTTPException(503,str(exc)) from None
     from app.capstone_evaluation import launch
-    try:return launch(body.experiment,body.dataset_id,body.repeats,body.consent_paid,body.requested_by,body.request_note)
+    try:return launch(body.experiment,body.dataset_id,body.repeats,body.consent_paid,body.requested_by,body.request_note,body.auto_ragas and body.experiment!='E4')
     except (ValueError,FileNotFoundError) as exc:raise HTTPException(422,str(exc)) from None
 
 @app.get('/market/universe')
@@ -551,6 +552,47 @@ class RagasEvaluationRequest(BaseModel):
     run_id:str=Field(min_length=6,max_length=80,pattern=r'^[A-Za-z0-9_-]+$')
     max_examples:int=Field(default=10,ge=1,le=50)
     consent_to_paid_calls:bool=False
+    automatic:bool=False
+
+class LiveRagasTraceRequest(BaseModel):
+    source:str
+    run_id:str=Field(min_length=6,max_length=80,pattern=r'^[A-Za-z0-9_-]+$')
+    case_id:str=Field(min_length=1,max_length=200)
+    output:dict
+    snapshot:dict={}
+    expected:dict={}
+
+class LiveRagasFinishRequest(BaseModel):
+    source:str
+    run_id:str=Field(min_length=6,max_length=80,pattern=r'^[A-Za-z0-9_-]+$')
+
+@app.post('/evaluation/ragas/live-trace')
+def capture_live_ragas_trace(body:LiveRagasTraceRequest,x_reviewer_token:str|None=Header(default=None)):
+    """Queue a newly completed C2 case while its multi-agent/capstone run is still active."""
+    auth(x_reviewer_token)
+    if body.source not in {'multiagent','capstone'}:
+        raise HTTPException(422,'Live trace handoff supports multiagent and capstone sources')
+    if body.output.get('ragas_eligible') is not True:
+        raise HTTPException(422,'Only newly generated eligible C2 traces can be queued')
+    try:
+        from evaluation.ragas_service import schedule_live_trace
+        queued=schedule_live_trace(body.source,body.run_id,body.output,body.snapshot,body.case_id,
+            expected=body.expected,max_examples=5,data_dir=DATA)
+        return {'queued':queued,'source':body.source,'run_id':body.run_id}
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)) from None
+
+@app.post('/evaluation/ragas/live-finish')
+def finish_live_ragas(body:LiveRagasFinishRequest,x_reviewer_token:str|None=Header(default=None)):
+    auth(x_reviewer_token)
+    if body.source not in {'multiagent','capstone'}:
+        raise HTTPException(422,'Live trace handoff supports multiagent and capstone sources')
+    try:
+        from evaluation.ragas_service import finish_live_collection
+        finish_live_collection(body.source,body.run_id,data_dir=DATA)
+        return {'finished':True,'source':body.source,'run_id':body.run_id}
+    except (ValueError,FileNotFoundError) as exc:
+        raise HTTPException(422,str(exc)) from None
 
 @app.post('/evaluation/ragas/run')
 def run_saved_ragas_evaluation(body:RagasEvaluationRequest,x_reviewer_token:str|None=Header(default=None)):
@@ -566,9 +608,19 @@ def run_saved_ragas_evaluation(body:RagasEvaluationRequest,x_reviewer_token:str|
     model=os.getenv('AEGIS_RAGAS_MODEL') or os.getenv('OPENROUTER_MODEL','openai/gpt-4.1-mini')
     base_url=os.getenv('AEGIS_RAGAS_BASE_URL','https://openrouter.ai/api/v1')
     try:
-        from evaluation.ragas_service import evaluate_saved_run,evaluation_path
+        from evaluation.ragas_service import evaluate_saved_run,evaluation_path,evaluation_status_path
+        status_path=evaluation_status_path(body.source,body.run_id,DATA)
+        def save_auto_status(value):
+            status_path.parent.mkdir(parents=True,exist_ok=True)
+            temporary=status_path.with_suffix('.tmp')
+            temporary.write_text(json.dumps(value,indent=2)+'\n',encoding='utf-8')
+            temporary.replace(status_path)
+        if body.automatic:
+            save_auto_status({'status':'RUNNING','source':body.source,'run_id':body.run_id,
+                'started_at_utc':datetime.now(timezone.utc).isoformat(),'max_examples':body.max_examples})
         report=evaluate_saved_run(body.source,body.run_id,body.max_examples,
             api_key=api_key,model=model,base_url=base_url,data_dir=DATA)
+        report['evaluation_mode']='automatic' if body.automatic else 'manual'
         saved=RagasEvaluationReport.model_validate(report).model_dump()
         path=evaluation_path(body.source,body.run_id,DATA)
         path.parent.mkdir(parents=True,exist_ok=True)
@@ -576,14 +628,33 @@ def run_saved_ragas_evaluation(body:RagasEvaluationRequest,x_reviewer_token:str|
         temporary.write_text(json.dumps(saved,indent=2)+'\n',encoding='utf-8')
         temporary.replace(path)
         _publish_ragas_report(saved)
+        if body.automatic:
+            save_auto_status({'status':'COMPLETED','source':body.source,'run_id':body.run_id,
+                'completed_at_utc':datetime.now(timezone.utc).isoformat(),'examples':saved['examples'],
+                'available_trace_examples':saved.get('available_trace_examples')})
         return saved
     except ImportError as exc:
         if getattr(exc,'name',None) in {'ragas','openai'}:
             raise HTTPException(503,'Install evaluation dependencies with: python -m pip install -r requirements-evaluation.txt') from None
         raise
     except ValueError as exc:
+        if body.automatic:
+            try:
+                from evaluation.ragas_service import evaluation_status_path
+                status_path=evaluation_status_path(body.source,body.run_id,DATA)
+                status_path.write_text(json.dumps({'status':'FAILED','source':body.source,'run_id':body.run_id,
+                    'failed_at_utc':datetime.now(timezone.utc).isoformat(),'error_type':'ValueError','message':str(exc)[:500]},indent=2)+'\n',encoding='utf-8')
+            except Exception:pass
         raise HTTPException(422,str(exc)) from None
     except Exception as exc:
+        if body.automatic:
+            try:
+                from evaluation.ragas_service import evaluation_status_path
+                status_path=evaluation_status_path(body.source,body.run_id,DATA)
+                status_path.write_text(json.dumps({'status':'FAILED','source':body.source,'run_id':body.run_id,
+                    'failed_at_utc':datetime.now(timezone.utc).isoformat(),'error_type':type(exc).__name__,
+                    'message':str(exc)[:500]},indent=2)+'\n',encoding='utf-8')
+            except Exception:pass
         if type(exc).__name__=='IncompleteOutputException':
             raise HTTPException(502,'The RAGAS judge returned an incomplete structured result. Retry with a higher AEGIS_RAGAS_MAX_OUTPUT_TOKENS value (default 4096), or choose a compatible judge model.') from None
         raise HTTPException(502,f'RAGAS evaluation failed: {type(exc).__name__}') from None
@@ -596,6 +667,15 @@ def saved_ragas_evaluation(source:str,run_id:str):
     if not path.is_file():raise HTTPException(404,'No RAGAS evaluation is saved for this run')
     try:return json.loads(path.read_text(encoding='utf-8'))
     except (OSError,ValueError):raise HTTPException(500,'Saved RAGAS report is unreadable') from None
+
+@app.get('/evaluation/ragas/status/{source}/{run_id}')
+def ragas_evaluation_status(source:str,run_id:str):
+    from evaluation.ragas_service import evaluation_status_path
+    try:path=evaluation_status_path(source,run_id,DATA)
+    except (ValueError,FileNotFoundError):raise HTTPException(422,'Invalid RAGAS source or run ID') from None
+    if not path.is_file():return {'status':'NOT_REQUESTED','source':source,'run_id':run_id}
+    try:return json.loads(path.read_text(encoding='utf-8'))
+    except (OSError,ValueError):raise HTTPException(500,'Saved RAGAS status is unreadable') from None
 
 
 @app.post('/simulation/run')
@@ -663,9 +743,16 @@ def research_experiments_run(body:ResearchSettings,x_reviewer_token:str|None=Hea
                 if body.start_date and body.start_date<earliest:raise ValueError('Research cases cannot predate the frozen-universe evaluation start')
                 if body.end_date and (body.end_date<earliest or body.end_date>latest):raise ValueError('Research end date is outside the downloaded evaluation window')
                 if body.start_date is None:body=body.model_copy(update={'start_date':earliest})
+        def capture_live_ragas(run_id,row):
+            from evaluation.ragas_service import schedule_live_trace
+            schedule_live_trace('multiagent',run_id,row,row.get('snapshot',{}),row.get('case_id','case'),
+                                max_examples=5,data_dir=DATA)
         result=execute_research(run_frame,body,source=source,provenance=provenance,
-                 model=model_name(),
-                 save_dir=DATA/'research_runs')
+                 model=model_name(), save_dir=DATA/'research_runs',
+                 on_case=capture_live_ragas if body.auto_ragas and body.configuration in {'C2','ALL'} else None)
+        if body.auto_ragas and body.configuration in {'C2','ALL'}:
+            from evaluation.ragas_service import finish_live_collection
+            finish_live_collection('multiagent',result['run_id'],data_dir=DATA)
         for r in result['summary']:
             research_completed_total.labels(r['config']).inc()
             if r['model_calls']:
@@ -1053,6 +1140,7 @@ def c2_portfolio_status(run_id:str):
 class C2PortfolioResume(BaseModel):
     additional_model_calls:int=Field(default=48,ge=0,le=2400)
     consent_to_paid_calls:bool=False
+    auto_ragas:bool|None=None
 
 class HumanEvidenceOverrideReview(BaseModel):
     override_id:str=Field(pattern=r'^[0-9a-f]{32}$')
@@ -1081,7 +1169,7 @@ def frame_for_saved_portfolio(run_id):
 def c2_portfolio_resume(run_id:str,body:C2PortfolioResume,x_reviewer_token:str|None=Header(default=None)):
     _paid_c2_portfolio_auth(x_reviewer_token,body.consent_to_paid_calls)
     from aegistrade.c2_portfolio import resume,status
-    try:resume(run_id,frame_for_saved_portfolio(run_id),body.additional_model_calls);return status(run_id)
+    try:resume(run_id,frame_for_saved_portfolio(run_id),body.additional_model_calls,auto_ragas=body.auto_ragas);return status(run_id)
     except FileNotFoundError:raise HTTPException(404,'C2 portfolio run not found') from None
     except ValueError as e:raise HTTPException(409,str(e)) from None
 

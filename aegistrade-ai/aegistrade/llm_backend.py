@@ -219,7 +219,12 @@ def envelope_schema(names,tool_choice,final_schema=None):
     if final_schema:
         payload=json.loads(json.dumps(final_schema));definitions=payload.pop('$defs',None)
         if definitions:schema['$defs']=definitions
-        schema['properties']['content']={'anyOf':[payload,{'type':'null'}]}
+        # Tool-call responses need null content. On final-only turns, require
+        # the typed specialist object so the model cannot satisfy the schema
+        # with null and then fail the adapter's final-response check.
+        schema['properties']['content']={'anyOf':[payload,{'type':'null'}]} if can_call else payload
+    elif not can_call:
+        schema['properties']['content']={'type':'string'}
     return schema
 
 
@@ -277,6 +282,24 @@ def error_code(text):
     return 'CODEX_EXEC_FAILED'
 
 
+def safe_cli_diagnostic(stdout,stderr):
+    """Keep a short, redacted CLI failure hint without saving prompts or tokens."""
+    detail=''
+    for line in reversed((stderr or '').splitlines()):
+        if line.strip():detail=line.strip();break
+    if not detail:
+        for line in reversed((stdout or '').splitlines()):
+            try:event=json.loads(line)
+            except (ValueError,TypeError):continue
+            if event.get('type') not in {'error','turn.failed'}:continue
+            item=event.get('item') if isinstance(event.get('item'),dict) else {}
+            detail=' '.join(str(event.get(k) or item.get(k) or '') for k in ('code','message','error')).strip()
+            if detail:break
+    detail=re.sub(r'(?i)(api[_ -]?key|token|authorization)(\s*[:=]\s*)\S+',r'\1\2[redacted]',detail)
+    detail=re.sub(r'\b(?:sk-[A-Za-z0-9_-]{8,}|or-v1-[A-Za-z0-9_-]{8,})\b','[redacted]',detail)
+    return detail[:300]
+
+
 @dataclass
 class CodexClient:
     model:str='codex-default'
@@ -289,7 +312,7 @@ class CodexClient:
     def complete(self,prompt,max_tokens=400):
         return self.chat([{'role':'system','content':prompt}],max_tokens=max_tokens,tool_choice='none')['content']
 
-    def chat(self,messages,max_tokens=400,tools=None,tool_choice='auto'):
+    def chat(self,messages,max_tokens=400,tools=None,tool_choice='auto',_invalid_retry=0):
         if self.calls>=self.max_calls or self.output_budget_used+max_tokens>self.max_output_tokens_total:raise RuntimeError('CLI invocation/response budget reached')
         status=backend_info(backend='codex_cli',model=self.model)
         if not status['ready']:
@@ -303,7 +326,7 @@ class CodexClient:
         record={'backend':'codex_cli','model':self.model,'cli_version':status['cli_version'],'cost':None,'billing_basis':'ChatGPT plan allowance',
                 'budget_unit':'cli_invocations','provider_request_count':None,'response_token_target':max_tokens,
                 'hard_provider_token_cap':False,'adapter_version':ADAPTER_VERSION,'timeout_seconds':timeout_seconds()}
-        stage='invocation'
+        stage='invocation';retry=False
         final_schema=specialist_schema(messages)
         record['response_format']='typed-specialist-object' if final_schema else 'legacy-json-string'
         try:
@@ -324,6 +347,8 @@ class CodexClient:
                     if event.get('type')=='turn.completed':turns.append(event.get('usage',{}))
                     if event.get('model'):resolved.add(event['model'])
                 if code!=0:
+                    record['cli_exit_code']=code
+                    record['cli_error_summary']=safe_cli_diagnostic(stdout,stderr)
                     record['error_code']=error_code(stdout+'\n'+stderr);raise RuntimeError('Codex rejected or could not finish the invocation')
                 if any(e.get('type') in {'error','turn.failed'} for e in events):
                     record['error_code']=error_code(stdout);raise RuntimeError('Codex turn failed')
@@ -338,6 +363,14 @@ class CodexClient:
                 if len(raw)>max(1800,max_tokens*8):raise ValueError('CLI final envelope exceeds response size bound')
                 stage='response_envelope'
                 envelope=json.loads(raw)
+                if isinstance(envelope,dict):
+                    calls=envelope.get('tool_calls')
+                    content=envelope.get('content')
+                    record['envelope_shape']={'kind':envelope.get('kind') if isinstance(envelope.get('kind'),str) else None,
+                        'content_type':'null' if content is None else type(content).__name__,
+                        'tool_calls_type':type(calls).__name__,
+                        'tool_call_count':len(calls) if isinstance(calls,list) else None,
+                        'tool_choice':tool_choice}
                 if set(envelope)!={'kind','content','tool_calls'}:raise ValueError('Invalid response envelope')
                 calls=envelope['tool_calls']
                 if not isinstance(calls,list) or len(calls)>6:raise ValueError('Invalid virtual calls')
@@ -371,9 +404,21 @@ class CodexClient:
                 'CLI final envelope exceeds response size bound','CLI output exceeds adapter bounds'}:
                 record['invalid_reason']=str(exc)
             record.update(error=type(exc).__name__,error_code=record.get('error_code','CODEX_TIMEOUT' if isinstance(exc,subprocess.TimeoutExpired) else 'CODEX_OUTPUT_INVALID'))
-            raise RuntimeError(record['error_code']+'; inspect CLI login/allowance, model and adapter readiness') from None
+            retry_limit=int(os.getenv('AEGIS_CODEX_INVALID_RETRIES','1') or 0)
+            if not 0<=retry_limit<=2:retry_limit=0
+            retryable=(record.get('error_code')=='CODEX_OUTPUT_INVALID' and
+                       stage in {'response_envelope','specialist_content'} and
+                       _invalid_retry<retry_limit and self.calls<self.max_calls and
+                       self.output_budget_used+max_tokens<=self.max_output_tokens_total)
+            record['invalid_output_retry_scheduled']=bool(retryable)
+            if retryable:retry=True
+            else:raise RuntimeError(record['error_code']+'; inspect CLI login/allowance, model and adapter readiness') from None
         finally:
             record['latency_s']=round(time.perf_counter()-started,3);self.usage.append(record)
+        if retry:
+            retry_messages=list(messages)+[{'role':'user','content':'Your previous response failed the required response envelope validation. Retry the same requested turn. Return a valid envelope with kind="final" and the required non-null typed content, or a valid declared tool_calls envelope if tools are required.'}]
+            return self.chat(retry_messages,max_tokens=max_tokens,tools=tools,tool_choice=tool_choice,
+                             _invalid_retry=_invalid_retry+1)
         return answer
 
 

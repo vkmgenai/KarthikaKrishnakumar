@@ -87,8 +87,27 @@ def post(path: str, payload: dict, reviewer_token: str = "", timeout: int = 90):
 
 def render_ragas_evaluation(source: str, run_id: str, reviewer_token: str):
     """Run a bounded, explicitly authorized RAGAS evaluation of this saved run."""
-    with st.expander('RAGAS metrics for this saved run',expanded=False):
+    auto_status={}
+    try:
+        auto_status_response=requests.get(f'{API}/evaluation/ragas/status/{quote(source,safe="")}/{quote(run_id,safe="")}',timeout=15)
+        if auto_status_response.ok:auto_status=auto_status_response.json()
+    except Exception:
+        pass
+    status_value=auto_status.get('status')
+    with st.expander('RAGAS metrics for this saved run',expanded=status_value in {'QUEUED','RUNNING','FAILED'}):
         st.caption('Scores are attached to this run ID and retained beside its saved result. Judge metrics make external model calls; Recall@5 runs on the labeled retrieval development set for this run’s corpus and retrieval mode.')
+        if st.button('Refresh RAGAS status',key='ragas_refresh_'+source+'_'+run_id):
+            st.rerun()
+        if status_value in {'QUEUED','RUNNING'}:
+            scored=int(auto_status.get('scored_examples',0))
+            available=int(auto_status.get('available_trace_examples',auto_status.get('max_examples',0)))
+            st.info(f"Live RAGAS is {status_value.lower()}: {scored}/{min(available, int(auto_status.get('max_examples',5)))} selected examples scored so far ({available} traces captured). Scoring runs in the background and does not pause the simulation.")
+        elif status_value=='COMPLETED' and auto_status.get('phase')=='FINISHED':
+            st.success(f"Live RAGAS finished with {int(auto_status.get('examples',0))} scored trace examples.")
+        elif status_value=='NO_TRACES':
+            st.info('Live RAGAS was enabled, but this run generated no eligible policy retrieval traces to score.')
+        elif status_value=='FAILED':
+            st.warning('Automatic RAGAS did not finish: '+str(auto_status.get('message') or auto_status.get('error_type') or 'unknown error'))
         max_examples=st.number_input('Saved retrieval traces to score',min_value=1,max_value=50,value=5,step=1,key='ragas_samples_'+source+'_'+run_id)
         consent=st.checkbox('I authorize the RAGAS judge calls for this saved run',key='ragas_consent_'+source+'_'+run_id)
         if st.button('Run RAGAS evaluation',key='ragas_run_'+source+'_'+run_id,
@@ -116,7 +135,7 @@ def render_ragas_evaluation(source: str, run_id: str, reviewer_token: str):
             for index,(label,key) in enumerate(labels):
                 value=report.get('metrics',{}).get(key)
                 cols[index%3].metric(label,'—' if value is None else f'{float(value):.1%}')
-            st.caption(f"{report.get('examples',0)} / {report.get('available_trace_examples', report.get('examples', 0))} available traces scored · {report.get('retrieval_mode','manual')} retrieval · model {report.get('model','unknown')} · {report.get('executed_at_utc','')}")
+            st.caption(f"{report.get('examples',0)} / {report.get('available_trace_examples', report.get('examples', 0))} eligible traces scored · {report.get('evaluation_mode','manual')} evaluation · {report.get('retrieval_mode','manual')} retrieval · model {report.get('model','unknown')} · {report.get('executed_at_utc','')}")
             st.info('Faithfulness and noise sensitivity use all successful policy, market, company, dated-web, and strategy-check observations saved with the run. Context precision/recall stay scoped to the policy passages retrieved for each query. “Unsupported by recorded evidence” is 1 − faithfulness; it is a proxy, not a verified factual-error rate. Failed or missing evidence calls are not available to support claims.')
             if report.get('label_note'):st.caption(report['label_note'])
 
@@ -216,8 +235,9 @@ def render_override_review(result, pending, reviewer_token, key_prefix='portfoli
         if approve:
             st.caption('You are acting against the guarded C2 block. Signature and rationale are required for auditability.')
             reviewer=st.text_input('Reviewer name or initials',key=key_prefix+'_reviewer')
-            reason=st.text_input('Override rationale',key=key_prefix+'_reason')
-        else:st.caption('The original C2 block is retained. No signature or rationale is required; the authenticated decision and timestamp remain in the ledger.')
+        else:st.caption('The original C2 block is retained. A rationale is optional; the authenticated decision and timestamp remain in the ledger.')
+        reason=st.text_area('Human rationale (required to approve; optional to keep the block)',max_chars=500,
+            key=key_prefix+'_reason',height=90,placeholder='Explain the evidence or reasoning behind this decision.')
         st.caption('Protective stop, trailing stop and take-profit exits remain automatic. An approved BUY is linked to all later reviews and its eventual exit.')
         disabled=not reviewer_token or (approve and (len(reviewer.strip())<2 or len(reason.strip())<3))
         if st.button('Record human decision',type='primary',disabled=disabled,key=key_prefix+'_submit'):
@@ -613,7 +633,7 @@ with content_column:
             st.session_state['c2_session_view']=st.session_state.pop('c2_session_view_next')
         session_view=st.radio('C2 session',('Open saved C2 run','Start new C2 session'),horizontal=True,key='c2_session_view')
         if session_view=='Open saved C2 run':st.session_state.pop(new_session_key,None)
-        run_sim=False;c2_consent=False;approve_rules=False
+        run_sim=False;c2_consent=False;approve_rules=False;auto_ragas=False
         capital=200000.;start_date=first;end_date=last;max_calls=48
         if session_view=='Start new C2 session':
           st.session_state[new_session_key]=True
@@ -635,6 +655,8 @@ with content_column:
                     development_memory=st.checkbox('This is a development replay whose dates may overlap lesson training',value=False)
                     st.caption('Pinned lesson version: '+selected_book['sha256']+' · trained through '+selected_book['trained_through'])
                 c2_consent=st.checkbox('I authorize external inference for this historical portfolio, up to the displayed allowance',value=False)
+                auto_ragas=st.checkbox('Score new RAGAS traces as the simulation runs (up to 5 examples); I authorize separate judge calls',value=False,
+                    help='New eligible traces are scored in a background worker as each C2 research case is saved. This does not pause the simulation. Earlier saved research is excluded. Judge calls are separate from the simulation allowance.')
                 approve_rules=st.checkbox("I approve these stock-selection, risk and cost assumptions for automatic historical replay",value=False)
                 run_sim=st.form_submit_button("Run C2 backtest",type="primary",use_container_width=True)
             st.caption('Risk, stop, exit and re-entry defaults are fixed and recorded with every run. View them in Policy Knowledge → Experiment Settings.')
@@ -674,11 +696,14 @@ with content_column:
                         except Exception as exc:fail('Unable to load '+flow_label+' progress.',exc)
                     more=st.number_input('Additional inference units on resume',min_value=0,max_value=2400,value=48,step=8,key='resume_units_'+flow_label)
                     resume_consent=st.checkbox('I authorize resuming this historical job with the additional allowance',value=False,key='resume_consent_'+flow_label)
+                    resume_auto_ragas=st.checkbox('Score newly generated RAGAS traces while this run resumes (up to 5 examples); I authorize separate judge calls',
+                        value=bool((current or {}).get('ragas_auto_enabled',False)),key='resume_auto_ragas_'+flow_label,
+                        help='Eligible new C2 traces are scored in the background as generated, without pausing the run. Existing saved market requests stay untouched and excluded.')
                     c_resume,c_pause=st.columns(2)
                     if c_resume.button('Resume '+flow_label+' portfolio',disabled=not bool(job_id and reviewer_token and resume_consent)):
                         try:
                             load_ai_job(job_id)
-                            remember_result(st.session_state,post(prefix+'/resume/'+job_id,{'additional_model_calls':int(more),'consent_to_paid_calls':True},reviewer_token));st.rerun()
+                            remember_result(st.session_state,post(prefix+'/resume/'+job_id,{'additional_model_calls':int(more),'consent_to_paid_calls':True,'auto_ragas':bool(resume_auto_ragas)},reviewer_token));st.rerun()
                         except Exception as exc:fail('Resume rejected; inspect run status, configuration and consent.',exc)
                     if c_pause.button('Pause '+flow_label+' portfolio',disabled=not bool(job_id and reviewer_token)):
                         try:load_ai_job(job_id);post(prefix+'/pause/'+job_id,{},reviewer_token);st.info('Pause requested at the next safe boundary.')
@@ -707,7 +732,7 @@ with content_column:
                          "stop_loss_mode":"ATR" if stop_method=="ATR distance" else "PERCENT","initial_stop_atr_multiple":float(initial_atr),"stop_loss_percent":float(initial_percent),"take_profit_percent":float(take_profit),"review_after_gap":True,"trailing_stop_enabled":bool(stop_enabled and trailing_enabled),"trailing_atr_multiple":float(trailing_multiple)}
                 try:
                     if is_ai:
-                        payload.update(consent_to_paid_calls=True,approve_historical_rules=True,max_model_calls=int(max_calls),holding_review_sessions=int(review_every),portfolio_playbook_id=selected_book['id'] if selected_book else None,memory_allow_development_replay=bool(development_memory),human_override_mode=bool(human_override_mode))
+                        payload.update(consent_to_paid_calls=True,approve_historical_rules=True,max_model_calls=int(max_calls),holding_review_sessions=int(review_every),portfolio_playbook_id=selected_book['id'] if selected_book else None,memory_allow_development_replay=bool(development_memory),human_override_mode=bool(human_override_mode),auto_ragas=bool(auto_ragas))
                         if is_ai:payload['screening_candidates_per_session']=int(screen_count)
                         with st.spinner('Creating checkpointed '+flow_label+' portfolio job...'):
                             st.session_state['simulation_result']=post('/simulation/'+flow_label.lower()+'/run',payload,reviewer_token,timeout=120)
@@ -742,7 +767,7 @@ with content_column:
                 st.caption('Result universe: '+str(result['data_provenance'].get('universe_name') or result['data_provenance']['universe_id']))
             c2_result='model_usage' in result
             result_flow=result.get('research_flow','C2')
-            if c2_result and result_flow=='C2' and str(result.get('status','')).startswith('COMPLETED'):
+            if c2_result and result_flow=='C2' and (str(result.get('status','')).startswith('COMPLETED') or result.get('ragas_auto_enabled')):
                 render_ragas_evaluation('c2_portfolio',str(result['run_id']),reviewer_token)
             if not (c2_result and result_flow=='C2'):
                 st.markdown('#### Results — '+result_flow+' historical portfolio' if c2_result else '#### Results — C0 Technical baseline')
@@ -1008,6 +1033,9 @@ with content_column:
                 st.caption('Choose a case at least 20 trading sessions before the dataset ends to receive the standardized forward P&L outcome.')
             is_paid=cfg!="C0"
             consent=st.checkbox("I authorize this run to use the selected inference backend, subject to the displayed allowance",value=False,disabled=not is_paid)
+            auto_ragas=st.checkbox('Score newly generated C2 traces with RAGAS as this experiment runs (up to 5 examples); I authorize separate judge calls',
+                value=False,disabled=cfg not in {'C2','ALL'},
+                help='Each new eligible C2 case is queued for background scoring while the experiment continues. Older saved market requests are excluded; judge usage is separate from the inference allowance.')
             run_agent=st.form_submit_button("Run AI experiment",type="primary",use_container_width=True)
         budget_calls=int(count)*{"C0":0,"C1":8,"C2":8,"ALL":16}[cfg]
         st.caption(f"Maximum attempted inference units for these settings: {budget_calls}. Reported provider usage/cost may be incomplete.")
@@ -1018,7 +1046,7 @@ with content_column:
             elif is_paid and not health.get("llm_experiments_enabled"):st.error("The selected inference provider is not enabled and ready. Choose a ready provider in the dropdown above, or fix its login or key.")
             else:
                 payload={"configuration":cfg,"cases":int(count),"start_date":eval_start.isoformat(),"end_date":eval_end.isoformat(),
-                         "consent_to_paid_calls":bool(consent),"max_output_tokens_per_case":3600,"use_memory":False,"automatic_stock_selection":True,"reference_capital":screening_capital,"selection_run_id":selection_settings.get("run_id")}
+                         "consent_to_paid_calls":bool(consent),"auto_ragas":bool(auto_ragas),"max_output_tokens_per_case":3600,"use_memory":False,"automatic_stock_selection":True,"reference_capital":screening_capital,"selection_run_id":selection_settings.get("run_id")}
                 payload['research_purpose']='ENTRY'
                 try:
                     with st.spinner("Running research using the selected backend; this can take several minutes..."):
@@ -1207,6 +1235,9 @@ with content_column:
             requester=st.text_input('Requested and authorized by',value='',placeholder='Your name',key='capstone_launch_requester')
             note=st.text_input('Experiment purpose',value='',placeholder='Example: frozen 20-case development E1',key='capstone_launch_note')
             consent=True if experiment=='E4' else st.checkbox(f'I authorize up to {maximum} external inference calls for this frozen run',value=False,key='capstone_launch_consent')
+            auto_ragas=st.checkbox('Score newly generated C2 traces with RAGAS while this experiment runs (up to 5 examples); I authorize separate judge calls',
+                value=False,disabled=experiment=='E4',key='capstone_auto_ragas',
+                help='Each new eligible C2 case is sent to the background evaluator as it finishes; scoring does not pause the experiment. Judge calls are separate from the experiment inference allowance.')
             if experiment!='E4':
                 inference=health.get('inference',{})
                 st.caption('Provider/model: '+str(inference.get('backend','unknown'))+' / '+str(inference.get('model','unknown'))+' · output-token usage and provider billing are retained when returned.')
@@ -1217,7 +1248,8 @@ with content_column:
                 try:
                     launched=post('/evaluation/capstone/launch',{'experiment':experiment,
                         'dataset_id':selected_dataset['dataset_id'] if selected_dataset else None,'repeats':int(repeats),
-                        'consent_paid':bool(consent and experiment!='E4'),'requested_by':requester,'request_note':note},reviewer_token,timeout=90)
+                        'consent_paid':bool(consent and experiment!='E4'),'auto_ragas':bool(auto_ragas and experiment!='E4'),
+                        'requested_by':requester,'request_note':note},reviewer_token,timeout=90)
                     st.session_state['capstone_launch_message']='Queued '+experiment+' run '+launched['run_id']+'. Refresh the ledger to monitor it.'
                     st.rerun()
                 except Exception as exc:fail('The experiment was not launched. No hidden allowance increase or automatic retry was performed.',exc)

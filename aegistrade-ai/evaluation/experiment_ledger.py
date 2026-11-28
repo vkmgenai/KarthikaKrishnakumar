@@ -60,6 +60,8 @@ def public_command(args: dict, run_dir: Path) -> list[str]:
         command += ["--cases-file", str(run_dir / "cases.jsonl")]
     if args.get("consent_paid"):
         command.append("--consent-paid")
+    if args.get("auto_ragas"):
+        command.append("--auto-ragas")
     return command
 
 
@@ -79,6 +81,7 @@ def create_run(ns) -> tuple[str, Path]:
         "repeats": ns.repeats,
         "max_paid_calls": ns.max_paid_calls,
         "consent_paid": ns.consent_paid,
+        "auto_ragas": bool(getattr(ns,"auto_ragas",False)),
         "cases_file": bool(ns.cases_file),
     }
     inputs = {}
@@ -149,6 +152,20 @@ def worker(run_dir: Path) -> int:
     append_event(run_dir, "finished", status=manifest["status"], exit_code=completed.returncode,
                  report_sha256=manifest["report_sha256"])
     update_index(run_dir.parent, manifest)
+    if manifest["status"] == "COMPLETED" and manifest.get("configuration",{}).get("auto_ragas"):
+        status_path=run_dir/"ragas_status.json"
+        try:
+            import httpx
+            token=os.getenv("AEGIS_REVIEWER_TOKEN","")
+            if not token:
+                raise RuntimeError("Reviewer token is unavailable to publish automatic RAGAS")
+            response=httpx.post(os.getenv("AEGIS_API_URL","http://127.0.0.1:8000").rstrip("/")+"/evaluation/ragas/live-finish",
+                json={"source":"capstone","run_id":manifest["run_id"]},
+                headers={"X-Reviewer-Token":token},timeout=5.0)
+            response.raise_for_status()
+        except Exception as exc:
+            atomic_json(status_path,{"status":"FAILED","source":"capstone","run_id":manifest["run_id"],
+                "failed_at_utc":utc_now(),"error_type":type(exc).__name__,"message":str(exc)[:500]})
     return completed.returncode
 
 
@@ -203,6 +220,7 @@ def replay(root: Path, run_id: str, consent_paid: bool, foreground: bool) -> int
     ns=NS();ns.ledger_root=root;ns.experiment=cfg["experiment"];ns.split=cfg["split"]
     ns.retrieval_mode=cfg.get("retrieval_mode","offline");ns.repeats=cfg.get("repeats",1)
     ns.max_paid_calls=cfg.get("max_paid_calls",24);ns.consent_paid=consent_paid
+    ns.auto_ragas=False
     provenance=old.get("provenance",{})
     ns.requested_by=provenance.get("requested_by","Unspecified")
     ns.request_note="Replay of "+run_id
@@ -224,6 +242,7 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("--retrieval-mode",choices=["offline","neural"],default="offline")
     q.add_argument("--repeats",type=int,choices=[1,3],default=1);q.add_argument("--max-paid-calls",type=int,default=24)
     q.add_argument("--consent-paid",action="store_true");q.add_argument("--foreground",action="store_true")
+    q.add_argument("--auto-ragas",action="store_true",help="Authorize automatic RAGAS scoring of up to five newly captured C2 examples after completion")
     q.add_argument("--requested-by",default="Unspecified",help="Person who requested/authorized the experiment; not an automatic reviewer signature")
     q.add_argument("--request-note",default="",help="Short purpose or team decision recorded in the manifest")
     q.add_argument("--assisted-execution",action="store_true",help="Disclose that an assistant launched the frozen background command")
