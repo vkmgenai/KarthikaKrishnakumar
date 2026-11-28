@@ -136,7 +136,12 @@ def _trace_samples(output: dict, snapshot: dict, expected: dict, case_id: str) -
         for passage in results:
             passage_id = passage.get("id")
             text = passage.get("text")
-            retrieval_mode = retrieval_mode or passage.get("retrieval_mode")
+            # Exact-ID matches are tagged per passage, but do not describe the
+            # configured retriever. Keep the underlying offline/neural mode for
+            # the Recall@5 benchmark.
+            passage_mode = passage.get("retrieval_mode")
+            if retrieval_mode is None and passage_mode in {"offline", "neural"}:
+                retrieval_mode = passage_mode
             if not passage_id or not text or passage_id in context_ids:
                 continue
             context_ids.append(passage_id)
@@ -230,7 +235,7 @@ def _saved_outputs(source: str, run_id: str, data_dir: Path) -> tuple[list[dict]
             if trace.get("tool") == "search_policy":
                 for passage in (trace.get("observation") or {}).get("results", []):
                     mode = passage.get("retrieval_mode")
-                    if mode and mode != "exact_id":
+                    if mode in {"offline", "neural"}:
                         modes.add(mode)
         samples.extend(_trace_samples(output, row["snapshot"], row["expected"], row["case_id"]))
 

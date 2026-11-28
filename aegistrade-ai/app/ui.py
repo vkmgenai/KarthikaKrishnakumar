@@ -85,6 +85,7 @@ def post(path: str, payload: dict, reviewer_token: str = "", timeout: int = 90):
     return response.json()
 
 
+@st.fragment(run_every="5s")
 def render_ragas_evaluation(source: str, run_id: str, reviewer_token: str):
     """Run a bounded, explicitly authorized RAGAS evaluation of this saved run."""
     auto_status={}
