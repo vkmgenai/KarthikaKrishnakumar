@@ -96,7 +96,7 @@ def render_ragas_evaluation(source: str, run_id: str, reviewer_token: str):
     status_value=auto_status.get('status')
     with st.expander('RAGAS metrics for this saved run',expanded=status_value in {'QUEUED','RUNNING','FAILED'}):
         st.caption('Scores are attached to this run ID and retained beside its saved result. Judge metrics make external model calls; Recall@5 runs on the labeled retrieval development set for this run’s corpus and retrieval mode.')
-        if st.button('Refresh RAGAS status',key='ragas_refresh_'+source+'_'+run_id):
+        if source!='c2_portfolio' and st.button('Refresh RAGAS status',key='ragas_refresh_'+source+'_'+run_id):
             st.rerun()
         if status_value in {'QUEUED','RUNNING'}:
             scored=int(auto_status.get('scored_examples',0))
