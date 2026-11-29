@@ -1,0 +1,21 @@
+%%{init: {"themeVariables": {"fontSize": "22px"}, "flowchart": {"nodeSpacing": 40, "rankSpacing": 60, "padding": 18, "wrappingWidth": 260}}}%%
+flowchart TB
+  L1["<b>1. Presentation</b><br/>Streamlit UI · Grafana"]:::ui
+  L2["<b>2. Service</b><br/>FastAPI app/api.py · /metrics"]:::api
+  L3["<b>3. Orchestration</b><br/>4 LangGraph graphs + SQLite checkpointer"]:::orch
+  L4["<b>4. LLM backend</b><br/>OpenRouter gpt-4.1-mini, temp 0<br/>(Codex CLI optional)"]:::llm
+  L5["<b>5. MCP tool layer</b><br/>6 FastMCP servers"]:::tool
+  L6["<b>6. Deterministic core</b><br/>indicators · risk · broker · engine"]:::core
+  L7["<b>7. Knowledge and data</b><br/>policy corpus · vectors · research · lessons"]:::data
+  L1 --> L2 --> L3
+  L3 -- "reasoning calls" --> L4
+  L3 -- "tool calls" --> L5
+  L5 --> L6
+  L5 --> L7
+  classDef ui fill:#E3F2FD,stroke:#1565C0,stroke-width:2px,color:#0D2B4E
+  classDef api fill:#E8F5E9,stroke:#2E7D32,stroke-width:2px,color:#123
+  classDef orch fill:#FFF3E0,stroke:#E65100,stroke-width:2px,color:#3E1F00
+  classDef llm fill:#F3E5F5,stroke:#6A1B9A,stroke-width:2px,color:#2A0A3A
+  classDef tool fill:#E0F7FA,stroke:#00838F,stroke-width:2px,color:#00363A
+  classDef core fill:#FFEBEE,stroke:#C62828,stroke-width:2px,color:#3B0A0A
+  classDef data fill:#F5F5F5,stroke:#424242,stroke-width:2px,color:#111

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="2000" viewBox="0 0 2000 2000">
+  <style>
+    .title{font:700 34px Arial;fill:#10213d}.sub{font:18px Arial;fill:#52627a}.h{font:700 20px Arial;fill:#fff}.t{font:16px Arial;fill:#14233b}.s{font:14px Arial;fill:#4c5d75}.lane{fill:#f7faff;stroke:#bdd0eb;stroke-width:2}.blue{fill:#1557b0}.navy{fill:#142b52}.teal{fill:#128277}.orange{fill:#d87618}.purple{fill:#6f4bc2}.green{fill:#2f855a}.red{fill:#b73a3a}.box{fill:#fff;stroke:#8ca9ce;stroke-width:2}.arrow{stroke:#315f9d;stroke-width:3;fill:none;marker-end:url(#a)}.dash{stroke-dasharray:9 7}.num{font:700 17px Arial;fill:#fff}
+  </style>
+  <defs><marker id="a" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#315f9d"/></marker></defs>
+  <rect width="2000" height="2000" fill="#fff"/>
+  <text x="70" y="58" class="title">AegisTrade AI — Current Detailed Design</text>
+  <text x="70" y="91" class="sub">Simulation-only NSE research • deterministic financial controls • LangGraph agents • dated RAG • human-governed evidence override</text>
+
+  <rect x="55" y="125" width="1690" height="155" rx="18" class="lane"/>
+  <rect x="75" y="145" width="235" height="115" rx="14" class="navy"/><text x="96" y="182" class="h">1  Streamlit UI</text><text x="96" y="212" class="h">Six workspaces</text><text x="96" y="239" class="h">Alerts + review</text>
+  <rect x="355" y="145" width="260" height="115" rx="14" class="blue"/><text x="376" y="182" class="h">2  FastAPI contract</text><text x="376" y="212" class="h">Consent • budgets</text><text x="376" y="239" class="h">typed validation</text>
+  <rect x="665" y="145" width="285" height="115" rx="14" class="teal"/><text x="686" y="182" class="h">3  Market + selection</text><text x="686" y="212" class="h">OHLCV • indicators</text><text x="686" y="239" class="h">ranked candidates</text>
+  <rect x="1000" y="145" width="315" height="115" rx="14" class="purple"/><text x="1021" y="182" class="h">4  Inference adapters</text><text x="1021" y="212" class="h">OpenRouter • Codex CLI</text><text x="1021" y="239" class="h">Claude CLI</text>
+  <rect x="1365" y="145" width="350" height="115" rx="14" class="orange"/><text x="1386" y="182" class="h">5  Persistent evidence</text><text x="1386" y="212" class="h">JSON ledgers • SQLite</text><text x="1386" y="239" class="h">corpus/model fingerprints</text>
+  <path d="M310 202H350M615 202H660M950 202H995M1315 202H1360" class="arrow"/>
+
+  <rect x="55" y="315" width="530" height="355" rx="18" class="lane"/>
+  <text x="82" y="354" class="title" style="font-size:25px">C1 — fair single-agent baseline</text>
+  <rect x="95" y="392" width="185" height="70" rx="12" class="blue"/><text x="139" y="434" class="h">PLAN</text>
+  <rect x="340" y="392" width="205" height="70" rx="12" class="purple"/><text x="365" y="424" class="h">ONE AGENT</text><text x="365" y="448" class="h">same read tools</text>
+  <path d="M280 427H335" class="arrow"/>
+  <rect x="95" y="500" width="450" height="128" rx="12" class="box"/><text x="118" y="534" class="t">One agent retrieves market, company and policy evidence,</text><text x="118" y="560" class="t">then returns one typed judgement.</text><text x="118" y="590" class="s">Same case, model family, tools and case budget as C2.</text><text x="118" y="615" class="s">No separate LLM critic; deterministic gates still apply.</text>
+
+  <rect x="620" y="315" width="1125" height="355" rx="18" class="lane"/>
+  <text x="648" y="354" class="title" style="font-size:25px">C2 — supervisor-led multi-agent research graph</text>
+  <rect x="655" y="392" width="150" height="70" rx="12" class="blue"/><text x="693" y="434" class="h">PLAN</text>
+  <rect x="855" y="392" width="200" height="70" rx="12" class="teal"/><text x="880" y="424" class="h">MARKET</text><text x="880" y="448" class="h">specialist</text>
+  <rect x="1105" y="392" width="200" height="70" rx="12" class="purple"/><text x="1130" y="424" class="h">STRATEGY</text><text x="1130" y="448" class="h">specialist</text>
+  <rect x="1355" y="392" width="205" height="70" rx="12" class="orange"/><text x="1378" y="424" class="h">TYPED GATE</text><text x="1378" y="448" class="h">route + citations</text>
+  <rect x="1515" y="520" width="185" height="70" rx="12" class="red"/><text x="1541" y="562" class="h">CRITIC</text>
+  <rect x="1180" y="520" width="205" height="70" rx="12" class="navy"/><text x="1210" y="550" class="h">ONE BOUNDED</text><text x="1210" y="575" class="h">REPLAN</text>
+  <path d="M805 427H850M1055 427H1100M1305 427H1350M1458 462V515H1510" class="arrow"/>
+  <path d="M1355 447L1285 515" class="arrow dash"/><path d="M1180 555H1085V468" class="arrow dash"/>
+  <text x="664" y="624" class="s">Final code guard checks schema, cutoff date, observed passage IDs, route consistency, adverse-risk policy and critic acceptance.</text>
+
+  <rect x="55" y="705" width="1690" height="240" rx="18" class="lane"/>
+  <text x="82" y="744" class="title" style="font-size:25px">Shared typed tools, RAG and deterministic execution boundary</text>
+  <rect x="90" y="780" width="250" height="125" rx="12" class="box"/><text x="112" y="814" class="t">Six MCP servers</text><text x="112" y="843" class="s">market • strategy • knowledge</text><text x="112" y="868" class="s">risk • records • restricted action</text><text x="112" y="892" class="s">agents receive read tools only</text>
+  <rect x="385" y="780" width="285" height="125" rx="12" class="box"/><text x="407" y="814" class="t">Dated evidence layer</text><text x="407" y="843" class="s">official company packs + web fallback</text><text x="407" y="868" class="s">policy BM25/vector + RRF/rerank</text><text x="407" y="892" class="s">case-date cutoff + stable passage IDs</text>
+  <rect x="715" y="780" width="280" height="125" rx="12" class="box"/><text x="737" y="814" class="t">Python-owned controls</text><text x="737" y="843" class="s">signals • quantity • fees • cash</text><text x="737" y="868" class="s">stops • targets • later-open fills</text><text x="737" y="892" class="s">no live exchange connection</text>
+  <rect x="1040" y="780" width="305" height="125" rx="12" class="box"/><text x="1062" y="814" class="t">Outer C2 portfolio graph</text><text x="1062" y="843" class="s">execute sessions → optional interrupt</text><text x="1062" y="868" class="s">Command(resume) → continue</text><text x="1062" y="892" class="s">immutable original C2 decision</text>
+  <rect x="1390" y="780" width="315" height="125" rx="12" class="box"/><text x="1412" y="814" class="t">Human evidence override</text><text x="1412" y="843" class="s">eligible evidence blocks only</text><text x="1412" y="868" class="s">separate lifecycle ledger</text><text x="1412" y="892" class="s">never delays protective exits</text>
+  <path d="M340 843H380M670 843H710M995 843H1035M1345 843H1385" class="arrow"/>
+
+  <rect x="55" y="980" width="1690" height="155" rx="18" class="lane"/>
+  <text x="82" y="1019" class="title" style="font-size:25px">Evaluation and observability</text>
+  <rect x="92" y="1040" width="310" height="70" rx="12" class="blue"/><text x="113" y="1070" class="h">E1  C0 / C1 / C2</text><text x="113" y="1095" class="h">quality • cost • latency</text>
+  <rect x="435" y="1040" width="275" height="70" rx="12" class="red"/><text x="457" y="1070" class="h">E2  defence OFF/ON</text><text x="457" y="1095" class="h">attacks + clean controls</text>
+  <rect x="745" y="1040" width="270" height="70" rx="12" class="purple"/><text x="767" y="1070" class="h">E3  memory OFF/ON</text><text x="767" y="1095" class="h">improved/harmed cases</text>
+  <rect x="1050" y="1040" width="250" height="70" rx="12" class="orange"/><text x="1072" y="1070" class="h">E4  ablations</text><text x="1072" y="1095" class="h">deterministic once</text>
+  <rect x="1335" y="1040" width="370" height="70" rx="12" class="green"/><text x="1357" y="1070" class="h">RAGAS + Recall@5 + Grafana</text><text x="1357" y="1095" class="h">saved traces • labelled retrieval set</text>
+</svg>

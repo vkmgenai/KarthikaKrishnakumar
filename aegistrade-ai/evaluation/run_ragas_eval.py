@@ -57,22 +57,31 @@ def _read_cases(path: Path) -> list[dict]:
     return rows
 
 
-async def _evaluate(rows: list[dict], model: str, api_key: str, base_url: str | None,
-                    *, include_recall_at_5: bool = True) -> dict[str, float]:
-    from openai import AsyncOpenAI
-    from ragas.llms import llm_factory
+async def _evaluate(rows: list[dict], model: str, api_key: str | None, base_url: str | None,
+                    *, include_recall_at_5: bool = True,
+                    backend: str = "openrouter") -> dict[str, float]:
     from ragas.metrics.collections import ContextPrecision, ContextRecall, Faithfulness, NoiseSensitivity
     from ragas import SingleTurnSample
     from ragas.metrics import IDBasedContextRecall
 
-    client = AsyncOpenAI(api_key=api_key, base_url=base_url or None, timeout=120.0, max_retries=2)
     try:
         max_output_tokens = int(os.getenv("AEGIS_RAGAS_MAX_OUTPUT_TOKENS", "4096"))
     except ValueError as exc:
         raise ValueError("AEGIS_RAGAS_MAX_OUTPUT_TOKENS must be an integer") from exc
     if not 1024 <= max_output_tokens <= 32768:
         raise ValueError("AEGIS_RAGAS_MAX_OUTPUT_TOKENS must be between 1024 and 32768")
-    judge = llm_factory(model, provider="openai", client=client, max_tokens=max_output_tokens)
+    if backend == "codex_cli":
+        from evaluation.codex_ragas_llm import CodexRagasLLM
+        judge = CodexRagasLLM(model=model, max_tokens=max_output_tokens)
+    elif backend == "openrouter":
+        if not api_key:
+            raise ValueError("An OpenRouter API key is required for the RAGAS judge")
+        from openai import AsyncOpenAI
+        from ragas.llms import llm_factory
+        client = AsyncOpenAI(api_key=api_key, base_url=base_url or None, timeout=120.0, max_retries=2)
+        judge = llm_factory(model, provider="openai", client=client, max_tokens=max_output_tokens)
+    else:
+        raise ValueError("AEGIS_RAGAS_BACKEND must be openrouter or codex_cli")
     faithfulness = Faithfulness(llm=judge)
     context_precision = ContextPrecision(llm=judge)
     context_recall = ContextRecall(llm=judge)
@@ -125,18 +134,22 @@ def main() -> None:
     args = parser.parse_args()
 
     rows = _read_cases(args.input)
+    backend = os.getenv("AEGIS_RAGAS_BACKEND", "openrouter")
     api_key = os.getenv("AEGIS_RAGAS_API_KEY") or os.getenv("OPENROUTER_API_KEY")
-    if not api_key:
+    if backend == "openrouter" and not api_key:
         raise SystemExit("Set AEGIS_RAGAS_API_KEY or OPENROUTER_API_KEY for the RAGAS judge")
-    model = os.getenv("AEGIS_RAGAS_MODEL") or os.getenv("OPENROUTER_MODEL", "openai/gpt-4.1-mini")
+    model = (os.getenv("AEGIS_RAGAS_CODEX_MODEL") or os.getenv("AEGIS_CODEX_MODEL", "codex-default")
+             if backend == "codex_cli" else
+             os.getenv("AEGIS_RAGAS_MODEL") or os.getenv("OPENROUTER_MODEL", "openai/gpt-4.1-mini"))
     base_url = os.getenv("AEGIS_RAGAS_BASE_URL", "https://openrouter.ai/api/v1")
-    scores = asyncio.run(_evaluate(rows, model, api_key, base_url))
+    scores = asyncio.run(_evaluate(rows, model, api_key, base_url, backend=backend))
     import uuid
     report = {
         "source": args.source,
         "run_id": args.run_id or uuid.uuid4().hex,
         "executed_at_utc": datetime.now(timezone.utc).isoformat(),
         "model": model,
+        "judge_backend": backend,
         "examples": len(rows),
         "metrics": scores,
         "label_note": "Recall@5 uses provided reviewed passage IDs; RAGAS judge metrics use provided responses and reference answers.",

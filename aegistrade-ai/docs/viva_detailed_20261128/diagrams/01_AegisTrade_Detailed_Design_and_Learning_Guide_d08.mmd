@@ -1,0 +1,14 @@
+flowchart TD
+  S["Completed daily bar"] --> R{"Ready?"}
+  R -- no --> W["WARMUP → NONE"]
+  R -- yes --> V{"RealizedVol20 > 0.48<br/>or ATR/Close > 6.5%?"}
+  V -- yes --> HV["HIGH_VOL → NONE (abstain)"]
+  V -- no --> P{"Pullback entry?<br/>recent EMA20 touch holding EMA50,<br/>ADX≥22, EMA20>EMA50,<br/>Close>EMA20 and > previous high"}
+  P -- yes --> PB["PULLBACK → EMA_PULLBACK"]
+  P -- no --> B{"Close > Prior20High<br/>and ADX ≥ 18?"}
+  B -- yes --> BO["BREAKOUT → BREAKOUT"]
+  B -- no --> T{"ADX ≥ 22 and EMA20 > EMA50?"}
+  T -- yes --> TR["TREND → EMA_TREND"]
+  T -- no --> G{"ADX < 22?"}
+  G -- yes --> RG["RANGE → RSI_REVERSION"]
+  G -- no --> U["UNCERTAIN → NONE"]

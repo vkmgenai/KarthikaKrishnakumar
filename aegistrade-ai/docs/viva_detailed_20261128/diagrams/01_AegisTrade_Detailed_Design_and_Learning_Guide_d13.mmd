@@ -1,0 +1,6 @@
+flowchart LR
+  S([START]) --> X["execute_sessions<br/>day-by-day engine:<br/>screen → C2 research → risk → simulated fills<br/>(checkpoint per phase)"]
+  X -- "PAUSED_HUMAN_OVERRIDE" --> H["human_gate<br/>interrupt(HUMAN_EVIDENCE_OVERRIDE)"]
+  H --> A["apply_human_resume<br/>KEEP_BLOCKED or approve override,<br/>written to the override ledger"]
+  A --> X
+  X -- completed / paused for budget --> D["done"] --> E([END])

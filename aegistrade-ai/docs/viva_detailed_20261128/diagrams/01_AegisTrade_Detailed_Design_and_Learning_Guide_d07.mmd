@@ -1,0 +1,8 @@
+flowchart LR
+  A["1 Market data<br/>daily OHLCV<br/>quality + Ready flag"] --> B["2 Strategies<br/>indicators, regime<br/>code route"]
+  B --> C["3 AI research (C2)<br/>LLM agents + MCP + RAG<br/>typed, cited, critic"]
+  C --> D["4 Risk engine<br/>size, stop, caps<br/>deterministic"]
+  D --> E["5 Human approval<br/>exact payload hash<br/>approve / edit / reject"]
+  E --> F["6 Simulation<br/>fresh quote check<br/>AuditBroker + audit trail"]
+  F -.reflection.-> G["Lesson candidate<br/>human review → frozen playbook"]
+  G -.retrieved next time.-> C

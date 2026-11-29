@@ -1,0 +1,14 @@
+flowchart TD
+  S([START]) --> plan["plan<br/>requires validated C2 research<br/>+ critic_accept"]
+  plan --> market["market<br/>bar must match C2 snapshot<br/>(indicators within 1e-8)"]
+  market --> strategy["strategy<br/>code route + entry_signal<br/>provenance must match research"]
+  strategy -- "NO_BUY_SIGNAL / BLOCKED" --> E1([END])
+  strategy -- STRATEGY_SELECTED --> propose["propose<br/>make_demo_order (sizing)"]
+  propose --> risk["risk<br/>validate_risk"]
+  risk --> critic["critic (code)<br/>symbol/strategy/date match,<br/>price deviation ≤ 2%"]
+  critic -- not passed --> E2([END])
+  critic -- CRITIC_PASSED --> approval["approval<br/>interrupt(): exact order + hash"]
+  approval -- "edit (≤2 times, qty/price/stop only)<br/>new request_id + new hash" --> risk
+  approval -- "reject / hash mismatch" --> E3([END])
+  approval -- APPROVED --> execute["execute<br/>fresh quote required<br/>broker.submit / reconcile on timeout"]
+  execute --> E4([END])

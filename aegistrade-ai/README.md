@@ -351,6 +351,8 @@ Install the optional judge dependencies in the project environment with `python 
 
 Each report is retained alongside its originating artifact: inside the C2 portfolio folder, beside a multi-agent run JSON, or inside a capstone run folder. The authenticated API exports scores with both `source` and `run_id` labels. In Grafana, select the evaluation source and saved run in the dropdowns to view its six RAGAS score cards. Prometheus must scrape the API after evaluation for the run to appear in the selectors.
 
+Grafana also provisions **AegisTrade AI - Capstone Evaluation**. FastAPI rereads retained E1–E4 manifests and reports on every Prometheus scrape; it does not launch agents or make model calls. Filters select experiment, split and run ID. Panels show C1/C2 task and guard results, median/P95 latency, calls and provider-reported cost, model errors versus policy violations, E2 defence OFF/ON, paired E3 memory outcomes, E4 strategy ablations, held-out repeat spread and matching capstone RAGAS diagnostics. The dashboard is a summary only: use **Capstone Evaluation** in Streamlit and its downloadable report for the case-level evidence, hashes and traces.
+
 For an independent prepared JSONL, the command-line evaluator remains available. Each record must include `id`, `user_input`, actual `response`, independently prepared `reference`, ordered `retrieved_contexts`, matching ordered `retrieved_context_ids` (exactly five), and human-reviewed `reference_context_ids`. Context strings and IDs must correspond to the knowledge MCP output. Do not fabricate answer/reference pairs from the corpus to generate evaluation scores.
 
 Set `AEGIS_RAGAS_API_KEY` (or reuse `OPENROUTER_API_KEY`) and `AEGIS_REVIEWER_TOKEN` in `.env`, then run:

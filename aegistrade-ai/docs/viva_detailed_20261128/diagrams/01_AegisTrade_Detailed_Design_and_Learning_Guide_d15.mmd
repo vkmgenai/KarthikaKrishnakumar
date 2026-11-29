@@ -1,0 +1,8 @@
+flowchart LR
+  F["Failed / blocked development case"] --> R["Reflection prompt<br/>one conditional lesson<br/>(topic, lesson, applies_when)"]
+  R --> P["PENDING lesson"]
+  P --> H{"Human review"}
+  H -- reject --> X["Rejected: never retrieved"]
+  H -- approve --> A["Approved lesson"]
+  A --> FR["Freeze playbook<br/>(manifest + hash)"]
+  FR --> USE["Retrieved as context in later runs<br/>(E3 measures with vs without)"]

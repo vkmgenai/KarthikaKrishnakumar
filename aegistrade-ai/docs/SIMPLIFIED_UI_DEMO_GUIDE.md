@@ -75,6 +75,8 @@ While the dashboard is open, the notification bell refreshes every 15 seconds. W
 
 Open **Learning & Lessons → Human decision outcomes** to show the separate decision ledger and fixed 10-session outcome. State that the outcome is review evidence, not causal proof; an eligible row can only inform a conditional lesson after human review and is never learned automatically. Then show that lessons remain drafts until review and freezing. Open **Capstone Evaluation** for retained E1–E4 runs, manifests and questionnaires.
 
+For the monitoring evidence, open Grafana at `http://127.0.0.1:3000`, choose **Dashboards → AegisTrade AI - Capstone Evaluation**, and filter by experiment, dataset split and run ID. Use the C1/C2 panel for the architecture comparison; E2 for defence OFF/ON; E3 for improved, unchanged and harmed memory outcomes; and E4 for deterministic strategy ablations. Median/P95 latency and held-out repetitions use horizontal categorical bars with the exact values repeated in tables below—do not interpret their panel timestamps as an experimental time axis. Show calls, provider-reported cost, errors and policy violations separately. The panels are reconstructed from retained reports without model calls; return to the Streamlit ledger for the underlying trace and report download.
+
 ## Fixed portfolio policy
 
 | Setting | Fixed value |

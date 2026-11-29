@@ -97,8 +97,6 @@ def render_ragas_evaluation(source: str, run_id: str, reviewer_token: str):
     status_value=auto_status.get('status')
     with st.expander('RAGAS metrics for this saved run',expanded=status_value in {'QUEUED','RUNNING','FAILED'}):
         st.caption('Scores are attached to this run ID and retained beside its saved result. Judge metrics make external model calls; Recall@5 runs on the labeled retrieval development set for this run’s corpus and retrieval mode.')
-        if source!='c2_portfolio' and st.button('Refresh RAGAS status',key='ragas_refresh_'+source+'_'+run_id):
-            st.rerun()
         if status_value in {'QUEUED','RUNNING'}:
             scored=int(auto_status.get('scored_examples',0))
             available=int(auto_status.get('available_trace_examples',auto_status.get('max_examples',0)))
@@ -109,7 +107,8 @@ def render_ragas_evaluation(source: str, run_id: str, reviewer_token: str):
             st.info('Live RAGAS was enabled, but this run generated no eligible policy retrieval traces to score.')
         elif status_value=='FAILED':
             st.warning('Automatic RAGAS did not finish: '+str(auto_status.get('message') or auto_status.get('error_type') or 'unknown error'))
-        max_examples=st.number_input('Saved retrieval traces to score',min_value=1,max_value=50,value=5,step=1,key='ragas_samples_'+source+'_'+run_id)
+        max_examples=st.number_input('Unique saved cases to score',min_value=1,max_value=50,value=1,step=1,key='ragas_samples_'+source+'_'+run_id)
+        st.caption('Each selected case contributes one consolidated C2 decision: repeated agent lookups, variants and repetitions do not consume additional sample slots. Each case still runs several independent RAGAS judges, so start small and increase deliberately.')
         consent=st.checkbox('I authorize the RAGAS judge calls for this saved run',key='ragas_consent_'+source+'_'+run_id)
         if st.button('Run RAGAS evaluation',key='ragas_run_'+source+'_'+run_id,
                      disabled=not (reviewer_token and consent)):

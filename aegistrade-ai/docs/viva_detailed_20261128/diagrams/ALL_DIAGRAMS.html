@@ -1,0 +1,242 @@
+<!doctype html><html><head><meta charset="utf-8">
+<title>AegisTrade viva diagrams</title>
+<style>html,body{background:#fff;color:#111}body{font-family:system-ui;margin:2rem}pre.mermaid{overflow-x:auto}h2{font-size:1rem;color:#444;border-top:1px solid #ddd;padding-top:1rem}</style>
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';mermaid.initialize({startOnLoad:true,theme:'default'});</script>
+</head><body><h1>AegisTrade AI: viva diagrams</h1>
+<p>Rendered from the Mermaid sources in the viva documents. Right-click a diagram and save, or print to PDF.</p>
+<h2 id="01_AegisTrade_Detailed_Design_and_Learning_Guide_d01">01_AegisTrade_Detailed_Design_and_Learning_Guide_d01</h2>
+<pre class="mermaid">%%{init: {&quot;themeVariables&quot;: {&quot;fontSize&quot;: &quot;22px&quot;}, &quot;flowchart&quot;: {&quot;nodeSpacing&quot;: 40, &quot;rankSpacing&quot;: 60, &quot;padding&quot;: 18, &quot;wrappingWidth&quot;: 260}}}%%
+flowchart TB
+  L1[&quot;&lt;b&gt;1. Presentation&lt;/b&gt;&lt;br/&gt;Streamlit UI · Grafana&quot;]:::ui
+  L2[&quot;&lt;b&gt;2. Service&lt;/b&gt;&lt;br/&gt;FastAPI app/api.py · /metrics&quot;]:::api
+  L3[&quot;&lt;b&gt;3. Orchestration&lt;/b&gt;&lt;br/&gt;4 LangGraph graphs + SQLite checkpointer&quot;]:::orch
+  L4[&quot;&lt;b&gt;4. LLM backend&lt;/b&gt;&lt;br/&gt;OpenRouter gpt-4.1-mini, temp 0&lt;br/&gt;(Codex CLI optional)&quot;]:::llm
+  L5[&quot;&lt;b&gt;5. MCP tool layer&lt;/b&gt;&lt;br/&gt;6 FastMCP servers&quot;]:::tool
+  L6[&quot;&lt;b&gt;6. Deterministic core&lt;/b&gt;&lt;br/&gt;indicators · risk · broker · engine&quot;]:::core
+  L7[&quot;&lt;b&gt;7. Knowledge and data&lt;/b&gt;&lt;br/&gt;policy corpus · vectors · research · lessons&quot;]:::data
+  L1 --&gt; L2 --&gt; L3
+  L3 -- &quot;reasoning calls&quot; --&gt; L4
+  L3 -- &quot;tool calls&quot; --&gt; L5
+  L5 --&gt; L6
+  L5 --&gt; L7
+  classDef ui fill:#E3F2FD,stroke:#1565C0,stroke-width:2px,color:#0D2B4E
+  classDef api fill:#E8F5E9,stroke:#2E7D32,stroke-width:2px,color:#123
+  classDef orch fill:#FFF3E0,stroke:#E65100,stroke-width:2px,color:#3E1F00
+  classDef llm fill:#F3E5F5,stroke:#6A1B9A,stroke-width:2px,color:#2A0A3A
+  classDef tool fill:#E0F7FA,stroke:#00838F,stroke-width:2px,color:#00363A
+  classDef core fill:#FFEBEE,stroke:#C62828,stroke-width:2px,color:#3B0A0A
+  classDef data fill:#F5F5F5,stroke:#424242,stroke-width:2px,color:#111
+</pre>
+<h2 id="01_AegisTrade_Detailed_Design_and_Learning_Guide_d02">01_AegisTrade_Detailed_Design_and_Learning_Guide_d02</h2>
+<pre class="mermaid">%%{init: {&quot;themeVariables&quot;: {&quot;fontSize&quot;: &quot;22px&quot;}, &quot;flowchart&quot;: {&quot;nodeSpacing&quot;: 40, &quot;rankSpacing&quot;: 60, &quot;padding&quot;: 18, &quot;wrappingWidth&quot;: 260}}}%%
+flowchart TB
+  ST[&quot;Streamlit UI&lt;br/&gt;app/ui.py&quot;]:::ui
+  EP[&quot;FastAPI REST endpoints&lt;br/&gt;/workflow/* · /simulation/c2/*&lt;br/&gt;/evaluation/* · /knowledge/search&quot;]:::api
+  ST --&gt; EP
+  EP --&gt; C1G[&quot;C1 single-agent graph&quot;]:::orch
+  EP --&gt; C2G[&quot;C2 supervisor graph&lt;br/&gt;market → strategy →&lt;br/&gt;validate → critic&quot;]:::orch
+  EP --&gt; TG[&quot;Trade approval graph&lt;br/&gt;plan → … → interrupt()&lt;br/&gt;→ execute&quot;]:::orch
+  EP --&gt; PG[&quot;C2 portfolio outer graph&lt;br/&gt;sessions ⇄ human gate&quot;]:::orch
+  PG -- &quot;runs one C2 session per day&quot; --&gt; C2G
+  C1G &amp; C2G &amp; TG &amp; PG &lt;--&gt; CK[(&quot;SQLite checkpointer&lt;br/&gt;data/langgraph&quot;)]:::data
+  C1G &amp; C2G --&gt; OR[&quot;LLM: OpenRouter&lt;br/&gt;gpt-4.1-mini, temperature 0&quot;]:::llm
+  classDef ui fill:#E3F2FD,stroke:#1565C0,stroke-width:2px,color:#0D2B4E
+  classDef api fill:#E8F5E9,stroke:#2E7D32,stroke-width:2px,color:#123
+  classDef orch fill:#FFF3E0,stroke:#E65100,stroke-width:2px,color:#3E1F00
+  classDef llm fill:#F3E5F5,stroke:#6A1B9A,stroke-width:2px,color:#2A0A3A
+  classDef tool fill:#E0F7FA,stroke:#00838F,stroke-width:2px,color:#00363A
+  classDef core fill:#FFEBEE,stroke:#C62828,stroke-width:2px,color:#3B0A0A
+  classDef data fill:#F5F5F5,stroke:#424242,stroke-width:2px,color:#111
+</pre>
+<h2 id="01_AegisTrade_Detailed_Design_and_Learning_Guide_d03">01_AegisTrade_Detailed_Design_and_Learning_Guide_d03</h2>
+<pre class="mermaid">%%{init: {&quot;themeVariables&quot;: {&quot;fontSize&quot;: &quot;22px&quot;}, &quot;flowchart&quot;: {&quot;nodeSpacing&quot;: 40, &quot;rankSpacing&quot;: 60, &quot;padding&quot;: 18, &quot;wrappingWidth&quot;: 260}}}%%
+flowchart TB
+  AG[&quot;C1 / C2 research agents&quot;]:::orch
+  AG --&gt; MK[&quot;market_server&quot;]:::tool
+  AG --&gt; SG[&quot;strategy_server&quot;]:::tool
+  AG --&gt; KN[&quot;knowledge_server&quot;]:::tool
+  MK --&gt; IND[&quot;Indicators + regime&lt;br/&gt;strategies.py&quot;]:::core
+  SG --&gt; IND
+  KN --&gt; COR[&quot;Policy corpus&lt;br/&gt;87 dated passages&quot;]:::data
+  KN --&gt; VS[(&quot;Vector store&lt;br/&gt;Chroma local / Qdrant&quot;)]:::data
+  classDef ui fill:#E3F2FD,stroke:#1565C0,stroke-width:2px,color:#0D2B4E
+  classDef api fill:#E8F5E9,stroke:#2E7D32,stroke-width:2px,color:#123
+  classDef orch fill:#FFF3E0,stroke:#E65100,stroke-width:2px,color:#3E1F00
+  classDef tool fill:#E0F7FA,stroke:#00838F,stroke-width:2px,color:#00363A
+  classDef core fill:#FFEBEE,stroke:#C62828,stroke-width:2px,color:#3B0A0A
+  classDef data fill:#F5F5F5,stroke:#424242,stroke-width:2px,color:#111
+</pre>
+<h2 id="01_AegisTrade_Detailed_Design_and_Learning_Guide_d04">01_AegisTrade_Detailed_Design_and_Learning_Guide_d04</h2>
+<pre class="mermaid">%%{init: {&quot;themeVariables&quot;: {&quot;fontSize&quot;: &quot;22px&quot;}, &quot;flowchart&quot;: {&quot;nodeSpacing&quot;: 40, &quot;rankSpacing&quot;: 60, &quot;padding&quot;: 18, &quot;wrappingWidth&quot;: 260}}}%%
+flowchart TB
+  TG[&quot;Trade approval graph&quot;]:::orch
+  TG --&gt; RISK[&quot;Risk + sizing&lt;br/&gt;safety.py&quot;]:::core
+  RISK --&gt; BRK[(&quot;AuditBroker SQLite&lt;br/&gt;approvals · orders · events&quot;)]:::core
+  AC[&quot;action_server&lt;br/&gt;write, simulated only&quot;]:::tool --&gt; BRK
+  RR[&quot;risk_server · records_server&lt;br/&gt;read-only MCP&quot;]:::tool --&gt; BRK
+  classDef ui fill:#E3F2FD,stroke:#1565C0,stroke-width:2px,color:#0D2B4E
+  classDef api fill:#E8F5E9,stroke:#2E7D32,stroke-width:2px,color:#123
+  classDef orch fill:#FFF3E0,stroke:#E65100,stroke-width:2px,color:#3E1F00
+  classDef tool fill:#E0F7FA,stroke:#00838F,stroke-width:2px,color:#00363A
+  classDef core fill:#FFEBEE,stroke:#C62828,stroke-width:2px,color:#3B0A0A
+  classDef data fill:#F5F5F5,stroke:#424242,stroke-width:2px,color:#111
+</pre>
+<h2 id="01_AegisTrade_Detailed_Design_and_Learning_Guide_d05">01_AegisTrade_Detailed_Design_and_Learning_Guide_d05</h2>
+<pre class="mermaid">%%{init: {&quot;themeVariables&quot;: {&quot;fontSize&quot;: &quot;22px&quot;}, &quot;flowchart&quot;: {&quot;nodeSpacing&quot;: 40, &quot;rankSpacing&quot;: 60, &quot;padding&quot;: 18, &quot;wrappingWidth&quot;: 260}}}%%
+flowchart TB
+  PG[&quot;C2 portfolio outer graph&quot;]:::orch
+  PG --&gt; ENG[&quot;Backtest / portfolio engine&lt;br/&gt;engine.py · c2_portfolio.py&quot;]:::core
+  ENG --&gt; CR[&quot;Dated company research&lt;br/&gt;filings · news · web scan&quot;]:::data
+  ENG --&gt; C2G[&quot;C2 supervisor graph&quot;]:::orch
+  C2G --&gt; MEM[(&quot;Reviewed lessons&lt;br/&gt;lessons.sqlite&quot;)]:::data
+  classDef ui fill:#E3F2FD,stroke:#1565C0,stroke-width:2px,color:#0D2B4E
+  classDef api fill:#E8F5E9,stroke:#2E7D32,stroke-width:2px,color:#123
+  classDef orch fill:#FFF3E0,stroke:#E65100,stroke-width:2px,color:#3E1F00
+  classDef tool fill:#E0F7FA,stroke:#00838F,stroke-width:2px,color:#00363A
+  classDef core fill:#FFEBEE,stroke:#C62828,stroke-width:2px,color:#3B0A0A
+  classDef data fill:#F5F5F5,stroke:#424242,stroke-width:2px,color:#111
+</pre>
+<h2 id="01_AegisTrade_Detailed_Design_and_Learning_Guide_d06">01_AegisTrade_Detailed_Design_and_Learning_Guide_d06</h2>
+<pre class="mermaid">%%{init: {&quot;themeVariables&quot;: {&quot;fontSize&quot;: &quot;22px&quot;}, &quot;flowchart&quot;: {&quot;nodeSpacing&quot;: 40, &quot;rankSpacing&quot;: 60, &quot;padding&quot;: 18, &quot;wrappingWidth&quot;: 260}}}%%
+flowchart TB
+  PM[&quot;FastAPI /metrics&lt;br/&gt;Prometheus gauges + counters&quot;]:::api
+  PM --&gt; PROM[&quot;Prometheus&lt;br/&gt;alerts: AegisAPIDown,&lt;br/&gt;AegisRiskBlockSpike&quot;]:::ui
+  PROM --&gt; GF[&quot;Grafana dashboards&quot;]:::ui
+  classDef ui fill:#E3F2FD,stroke:#1565C0,stroke-width:2px,color:#0D2B4E
+  classDef api fill:#E8F5E9,stroke:#2E7D32,stroke-width:2px,color:#123
+  classDef orch fill:#FFF3E0,stroke:#E65100,stroke-width:2px,color:#3E1F00
+  classDef tool fill:#E0F7FA,stroke:#00838F,stroke-width:2px,color:#00363A
+  classDef core fill:#FFEBEE,stroke:#C62828,stroke-width:2px,color:#3B0A0A
+  classDef data fill:#F5F5F5,stroke:#424242,stroke-width:2px,color:#111
+</pre>
+<h2 id="01_AegisTrade_Detailed_Design_and_Learning_Guide_d07">01_AegisTrade_Detailed_Design_and_Learning_Guide_d07</h2>
+<pre class="mermaid">flowchart LR
+  A[&quot;1 Market data&lt;br/&gt;daily OHLCV&lt;br/&gt;quality + Ready flag&quot;] --&gt; B[&quot;2 Strategies&lt;br/&gt;indicators, regime&lt;br/&gt;code route&quot;]
+  B --&gt; C[&quot;3 AI research (C2)&lt;br/&gt;LLM agents + MCP + RAG&lt;br/&gt;typed, cited, critic&quot;]
+  C --&gt; D[&quot;4 Risk engine&lt;br/&gt;size, stop, caps&lt;br/&gt;deterministic&quot;]
+  D --&gt; E[&quot;5 Human approval&lt;br/&gt;exact payload hash&lt;br/&gt;approve / edit / reject&quot;]
+  E --&gt; F[&quot;6 Simulation&lt;br/&gt;fresh quote check&lt;br/&gt;AuditBroker + audit trail&quot;]
+  F -.reflection.-&gt; G[&quot;Lesson candidate&lt;br/&gt;human review → frozen playbook&quot;]
+  G -.retrieved next time.-&gt; C
+</pre>
+<h2 id="01_AegisTrade_Detailed_Design_and_Learning_Guide_d08">01_AegisTrade_Detailed_Design_and_Learning_Guide_d08</h2>
+<pre class="mermaid">flowchart TD
+  S[&quot;Completed daily bar&quot;] --&gt; R{&quot;Ready?&quot;}
+  R -- no --&gt; W[&quot;WARMUP → NONE&quot;]
+  R -- yes --&gt; V{&quot;RealizedVol20 &gt; 0.48&lt;br/&gt;or ATR/Close &gt; 6.5%?&quot;}
+  V -- yes --&gt; HV[&quot;HIGH_VOL → NONE (abstain)&quot;]
+  V -- no --&gt; P{&quot;Pullback entry?&lt;br/&gt;recent EMA20 touch holding EMA50,&lt;br/&gt;ADX≥22, EMA20&gt;EMA50,&lt;br/&gt;Close&gt;EMA20 and &gt; previous high&quot;}
+  P -- yes --&gt; PB[&quot;PULLBACK → EMA_PULLBACK&quot;]
+  P -- no --&gt; B{&quot;Close &gt; Prior20High&lt;br/&gt;and ADX ≥ 18?&quot;}
+  B -- yes --&gt; BO[&quot;BREAKOUT → BREAKOUT&quot;]
+  B -- no --&gt; T{&quot;ADX ≥ 22 and EMA20 &gt; EMA50?&quot;}
+  T -- yes --&gt; TR[&quot;TREND → EMA_TREND&quot;]
+  T -- no --&gt; G{&quot;ADX &lt; 22?&quot;}
+  G -- yes --&gt; RG[&quot;RANGE → RSI_REVERSION&quot;]
+  G -- no --&gt; U[&quot;UNCERTAIN → NONE&quot;]
+</pre>
+<h2 id="01_AegisTrade_Detailed_Design_and_Learning_Guide_d09">01_AegisTrade_Detailed_Design_and_Learning_Guide_d09</h2>
+<pre class="mermaid">sequenceDiagram
+  participant G as LangGraph approval node
+  participant H as Human reviewer
+  participant B as AuditBroker (SQLite)
+  G-&gt;&gt;H: interrupt(order, payload_hash, research, citations)
+  H--&gt;&gt;G: Command(resume={decision:&quot;approve&quot;, payload_hash})
+  G-&gt;&gt;G: hash in reply == state hash?
+  G-&gt;&gt;B: approve(order) → token (stores hash)
+  G-&gt;&gt;B: submit(order, token, quote, quote_time)
+  B-&gt;&gt;B: idempotency → kill switch → token/hash → risk → freshness → deviation
+  B--&gt;&gt;G: ACCEPTED_SIMULATED or REJECTED(reason)
+  Note over G,B: timeout after commit → reconcile(request_id), no blind retry
+</pre>
+<h2 id="01_AegisTrade_Detailed_Design_and_Learning_Guide_d10">01_AegisTrade_Detailed_Design_and_Learning_Guide_d10</h2>
+<pre class="mermaid">flowchart TD
+  START([START]) --&gt; plan[&quot;plan (supervisor)&lt;br/&gt;objective, steps, budget&quot;]
+  plan --&gt; market[&quot;market specialist&lt;br/&gt;tools: market_snapshot, company_evidence&lt;br/&gt;(+ optional search_dated_web)&lt;br/&gt;→ MarketJudgement&quot;]
+  market -- &quot;company INSUFFICIENT / adverse risk&quot; --&gt; STOP([&quot;ResearchStop: blocked,&lt;br/&gt;no further LLM calls&quot;])
+  market --&gt; strategy[&quot;strategy specialist&lt;br/&gt;tools: check_strategy, search_policy&lt;br/&gt;→ StrategyJudgement&quot;]
+  strategy --&gt; validate{&quot;validate_strategy (code)&lt;br/&gt;route == approved_route(regime)?&lt;br/&gt;citations present?&lt;br/&gt;action allowed for purpose?&quot;}
+  validate -- &quot;problem and correction_count &lt; 1&quot; --&gt; replan[&quot;replan (supervisor)&lt;br/&gt;typed feedback&quot;]
+  replan --&gt; strategy
+  validate -- ok or retry used --&gt; critic[&quot;independent critic&lt;br/&gt;tools: check_strategy, search_policy, company_evidence&lt;br/&gt;→ CriticJudgement accept/reason&quot;]
+  critic --&gt; END([END])
+  END --&gt; guard{{&quot;Deterministic final guard (code)&lt;br/&gt;strategy == code route · citations ⊆ observed IDs&lt;br/&gt;critic.accept · one corpus hash · company pack present&quot;}}
+</pre>
+<h2 id="01_AegisTrade_Detailed_Design_and_Learning_Guide_d11">01_AegisTrade_Detailed_Design_and_Learning_Guide_d11</h2>
+<pre class="mermaid">flowchart LR
+  S([START]) --&gt; P[&quot;plan&quot;] --&gt; A[&quot;single_agent&lt;br/&gt;all 4 read tools (+ dated web)&lt;br/&gt;→ SingleJudgement&lt;br/&gt;same validation, no LLM critic&quot;] --&gt; E([END]) --&gt; G{{&quot;same deterministic final guard&quot;}}
+</pre>
+<h2 id="01_AegisTrade_Detailed_Design_and_Learning_Guide_d12">01_AegisTrade_Detailed_Design_and_Learning_Guide_d12</h2>
+<pre class="mermaid">flowchart TD
+  S([START]) --&gt; plan[&quot;plan&lt;br/&gt;requires validated C2 research&lt;br/&gt;+ critic_accept&quot;]
+  plan --&gt; market[&quot;market&lt;br/&gt;bar must match C2 snapshot&lt;br/&gt;(indicators within 1e-8)&quot;]
+  market --&gt; strategy[&quot;strategy&lt;br/&gt;code route + entry_signal&lt;br/&gt;provenance must match research&quot;]
+  strategy -- &quot;NO_BUY_SIGNAL / BLOCKED&quot; --&gt; E1([END])
+  strategy -- STRATEGY_SELECTED --&gt; propose[&quot;propose&lt;br/&gt;make_demo_order (sizing)&quot;]
+  propose --&gt; risk[&quot;risk&lt;br/&gt;validate_risk&quot;]
+  risk --&gt; critic[&quot;critic (code)&lt;br/&gt;symbol/strategy/date match,&lt;br/&gt;price deviation ≤ 2%&quot;]
+  critic -- not passed --&gt; E2([END])
+  critic -- CRITIC_PASSED --&gt; approval[&quot;approval&lt;br/&gt;interrupt(): exact order + hash&quot;]
+  approval -- &quot;edit (≤2 times, qty/price/stop only)&lt;br/&gt;new request_id + new hash&quot; --&gt; risk
+  approval -- &quot;reject / hash mismatch&quot; --&gt; E3([END])
+  approval -- APPROVED --&gt; execute[&quot;execute&lt;br/&gt;fresh quote required&lt;br/&gt;broker.submit / reconcile on timeout&quot;]
+  execute --&gt; E4([END])
+</pre>
+<h2 id="01_AegisTrade_Detailed_Design_and_Learning_Guide_d13">01_AegisTrade_Detailed_Design_and_Learning_Guide_d13</h2>
+<pre class="mermaid">flowchart LR
+  S([START]) --&gt; X[&quot;execute_sessions&lt;br/&gt;day-by-day engine:&lt;br/&gt;screen → C2 research → risk → simulated fills&lt;br/&gt;(checkpoint per phase)&quot;]
+  X -- &quot;PAUSED_HUMAN_OVERRIDE&quot; --&gt; H[&quot;human_gate&lt;br/&gt;interrupt(HUMAN_EVIDENCE_OVERRIDE)&quot;]
+  H --&gt; A[&quot;apply_human_resume&lt;br/&gt;KEEP_BLOCKED or approve override,&lt;br/&gt;written to the override ledger&quot;]
+  A --&gt; X
+  X -- completed / paused for budget --&gt; D[&quot;done&quot;] --&gt; E([END])
+</pre>
+<h2 id="01_AegisTrade_Detailed_Design_and_Learning_Guide_d14">01_AegisTrade_Detailed_Design_and_Learning_Guide_d14</h2>
+<pre class="mermaid">flowchart LR
+  Q[&quot;search_policy(query)&lt;br/&gt;from strategy / critic agent&quot;] --&gt; RW[&quot;Query rewrite&lt;br/&gt;controlled alias expansion,&lt;br/&gt;original text kept&quot;]
+  RW --&gt; BM[&quot;BM25 (lexical)&quot;]
+  RW --&gt; EMB[&quot;MiniLM-L6-v2 embedding&lt;br/&gt;(offline: TF-IDF surrogate)&quot;]
+  EMB --&gt; VS[(&quot;Chroma local / Qdrant&lt;br/&gt;cosine&quot;)]
+  BM --&gt; RRF[&quot;Reciprocal Rank Fusion&lt;br/&gt;Σ 1/(60+rank)&quot;]
+  VS --&gt; RRF
+  RRF --&gt; C12[&quot;top-12 candidates&lt;br/&gt;as_of date filter, required IDs pinned&quot;]
+  C12 --&gt; CE[&quot;Cross-encoder rerank&lt;br/&gt;ms-marco-MiniLM-L6-v2&quot;]
+  CE --&gt; OUT[&quot;top-k passages&lt;br/&gt;id, title, source, date, text,&lt;br/&gt;corpus_sha256&quot;]
+  OUT --&gt; AG[&quot;Agent cites only returned IDs&lt;br/&gt;(validated by code)&quot;]
+</pre>
+<h2 id="01_AegisTrade_Detailed_Design_and_Learning_Guide_d15">01_AegisTrade_Detailed_Design_and_Learning_Guide_d15</h2>
+<pre class="mermaid">flowchart LR
+  F[&quot;Failed / blocked development case&quot;] --&gt; R[&quot;Reflection prompt&lt;br/&gt;one conditional lesson&lt;br/&gt;(topic, lesson, applies_when)&quot;]
+  R --&gt; P[&quot;PENDING lesson&quot;]
+  P --&gt; H{&quot;Human review&quot;}
+  H -- reject --&gt; X[&quot;Rejected: never retrieved&quot;]
+  H -- approve --&gt; A[&quot;Approved lesson&quot;]
+  A --&gt; FR[&quot;Freeze playbook&lt;br/&gt;(manifest + hash)&quot;]
+  FR --&gt; USE[&quot;Retrieved as context in later runs&lt;br/&gt;(E3 measures with vs without)&quot;]
+</pre>
+<h2 id="01_AegisTrade_Detailed_Design_and_Learning_Guide_d16">01_AegisTrade_Detailed_Design_and_Learning_Guide_d16</h2>
+<pre class="mermaid">flowchart TD
+  RUN[&quot;Completed saved run&lt;br/&gt;(C2 portfolio / multi-agent / capstone)&quot;] --&gt; CHK{&quot;Checks: run COMPLETED, C2 only,&lt;br/&gt;single corpus hash = current corpus,&lt;br/&gt;single retrieval mode&quot;}
+  CHK --&gt; EXT[&quot;For every successful search_policy call → one sample:&lt;br/&gt;user_input = the agent&#x27;s query&lt;br/&gt;response = action + strategy + explanation + critic reason&lt;br/&gt;reference = &#x27;Expected strategy … regime … blocked …&#x27;&lt;br/&gt;retrieved_contexts = that call&#x27;s ≤5 policy passages&lt;br/&gt;faithfulness_contexts = ALL successful evidence in the run&quot;]
+  EXT --&gt; SMP[&quot;Evenly spaced sample&lt;br/&gt;max_examples 1–50&quot;]
+  SMP --&gt; J[&quot;LLM judge (OpenRouter gpt-4.1-mini by default,&lt;br/&gt;or Codex CLI), max tokens 1024–32768&quot;]
+  J --&gt; M1[&quot;Faithfulness&quot;] &amp; M2[&quot;Context precision&quot;] &amp; M3[&quot;Context recall&quot;] &amp; M4[&quot;Noise sensitivity&quot;]
+  SMP -.-&gt; BEN[&quot;Recall@5 (ID-based, no LLM)&lt;br/&gt;on the 101 labelled benchmark queries&lt;br/&gt;with the run&#x27;s retrieval mode&quot;]
+  M1 --&gt; H[&quot;hallucination_rate = 1 − faithfulness&quot;]
+  M1 &amp; M2 &amp; M3 &amp; M4 &amp; BEN &amp; H --&gt; REP[&quot;Report JSON: run_id, model, examples,&lt;br/&gt;available_trace_examples, corpus_sha256, label_note&quot;]
+  REP --&gt; SAVE[(&quot;ragas_evaluation.json&lt;br/&gt;beside the run&quot;)] --&gt; PROM[&quot;Prometheus gauges&quot;] --&gt; GRAF[&quot;Grafana panel&quot;]
+</pre>
+<h2 id="04_Mathangi_Role_and_Study_Guide_d01">04_Mathangi_Role_and_Study_Guide_d01</h2>
+<pre class="mermaid">stateDiagram-v2
+  [*] --&gt; PROPOSED: make_demo_order
+  PROPOSED --&gt; RISK_PASSED: validate_risk ok
+  PROPOSED --&gt; BLOCKED: risk fail
+  RISK_PASSED --&gt; CRITIC_PASSED: code critic ok
+  CRITIC_PASSED --&gt; AWAITING_HUMAN: interrupt()
+  AWAITING_HUMAN --&gt; EDITED: edit (≤2, qty/price/stop) → new request_id + hash
+  EDITED --&gt; RISK_PASSED: re-check risk
+  AWAITING_HUMAN --&gt; REJECTED: reject / hash mismatch / invalid
+  AWAITING_HUMAN --&gt; APPROVED: approve with matching hash → token
+  APPROVED --&gt; ACCEPTED_SIMULATED: submit passes all checks
+  APPROVED --&gt; REJECTED_AT_SUBMIT: stale quote / price move / kill switch / risk
+  ACCEPTED_SIMULATED --&gt; RECONCILED: timeout after commit → reconcile
+</pre></body></html>

@@ -358,6 +358,8 @@ Then open:
 
 Grafana uses username `admin` and the `AEGIS_GRAFANA_PASSWORD` value generated in `.env`.
 
+Grafana provisions two dashboards: **AegisTrade AI - Operations** for runtime health and **AegisTrade AI - Capstone Evaluation** for retained E1–E4 summaries. The latter reads metrics produced from existing ledger reports, so displaying a completed experiment does not spend model credits. If its selectors are empty, confirm an E1–E4 run exists in the configured capstone ledger, open `http://127.0.0.1:9090/targets`, and allow one 15-second scrape interval.
+
 Stop the stack with `Ctrl+C`, followed by:
 
 ```powershell

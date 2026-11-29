@@ -4,11 +4,14 @@ services:
     env_file: .env
     environment:
       AEGIS_DATA_DIR: /app/data
+      AEGIS_CODEX_BIN: /usr/local/bin/codex
+      AEGIS_CODEX_HOME: /root/.codex
       AEGIS_MARKET_MCP_URL: http://market-mcp:9002/mcp
       AEGIS_STRATEGY_MCP_URL: http://strategy-mcp:9003/mcp
       AEGIS_KNOWLEDGE_MCP_URL: http://knowledge-mcp:9001/mcp
     volumes:
       - aegis_data:/app/data
+      - aegis_codex:/root/.codex
     ports:
       - "127.0.0.1:8000:8000"
     restart: unless-stopped
@@ -98,3 +101,4 @@ services:
 volumes:
   aegis_data:
   aegis_vectors:
+  aegis_codex:

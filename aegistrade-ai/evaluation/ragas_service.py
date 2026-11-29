@@ -47,6 +47,57 @@ def _as_object(value):
     return {}
 
 
+def _legacy_ragas_compatible(output: dict) -> bool:
+    """Accept an older C2 trace only when its saved retrieval is self-contained.
+
+    This is deliberately stricter than merely finding a ``search_policy`` tool
+    name.  The original artifact remains immutable; this predicate only allows
+    the separate RAGAS report to consume a trace whose query, passages, answer
+    inputs, and corpus identity were already persisted.
+    """
+    corpus_hash = output.get("corpus_sha256")
+    if not isinstance(corpus_hash, str) or len(corpus_hash) != 64:
+        return False
+    if not (output.get("selected_strategy") or output.get("expected_strategy")):
+        return False
+    if not any(output.get(key) is not None for key in
+               ("portfolio_action", "selected_strategy", "explanation", "critic_reason")):
+        return False
+    traces = output.get("tool_trace")
+    if not isinstance(traces, list):
+        return False
+    for trace in traces:
+        if not isinstance(trace, dict) or trace.get("tool") != "search_policy":
+            continue
+        query = _as_object(trace.get("arguments")).get("query")
+        observation = trace.get("observation") or {}
+        if not isinstance(query, str) or not query.strip() or observation.get("ok") is not True:
+            continue
+        observation_hash = observation.get("corpus_sha256")
+        if observation_hash and observation_hash != corpus_hash:
+            continue
+        passages = observation.get("results") or []
+        usable = []
+        for passage in passages:
+            if not isinstance(passage, dict) or not passage.get("id") or not passage.get("text"):
+                continue
+            passage_hash = passage.get("corpus_sha256")
+            if passage_hash and passage_hash != corpus_hash:
+                continue
+            usable.append(passage)
+        if usable:
+            return True
+    return False
+
+
+def _ragas_trace_contract(output: dict) -> str | None:
+    if output.get("ragas_eligible") is True:
+        return "native"
+    if _legacy_ragas_compatible(output):
+        return "legacy_validated"
+    return None
+
+
 def _references(expected: dict, output: dict, snapshot: dict) -> str:
     strategy = (expected.get("strategy") or output.get("expected_strategy")
                 or snapshot.get("approved_candidate") or output.get("expected_strategy"))
@@ -167,6 +218,73 @@ def _trace_samples(output: dict, snapshot: dict, expected: dict, case_id: str) -
     return rows
 
 
+def _decision_sample(output: dict, snapshot: dict, expected: dict, case_id: str) -> dict | None:
+    """Consolidate every policy lookup for one saved C2 decision into one sample."""
+    traces = _trace_samples(output, snapshot, expected, case_id)
+    if not traces:
+        return None
+    first = traces[0]
+    contexts: list[str] = []
+    context_ids: list[str] = []
+    seen_ids: set[str] = set()
+    faithfulness_contexts: list[str] = []
+    seen_faithfulness: set[str] = set()
+    retrieval_mode = None
+    queries: list[str] = []
+    for trace in traces:
+        query = trace.get("user_input")
+        if isinstance(query, str) and query.strip() and query not in queries:
+            queries.append(query)
+        if retrieval_mode is None and trace.get("retrieval_mode") in {"offline", "neural"}:
+            retrieval_mode = trace["retrieval_mode"]
+        for passage_id, context in zip(trace.get("retrieved_context_ids", []),
+                                       trace.get("retrieved_contexts", [])):
+            if len(context_ids) == 5:
+                break
+            if passage_id in seen_ids:
+                continue
+            seen_ids.add(passage_id)
+            context_ids.append(passage_id)
+            contexts.append(context)
+        for context in trace.get("faithfulness_contexts", []):
+            if context in seen_faithfulness:
+                continue
+            seen_faithfulness.add(context)
+            faithfulness_contexts.append(context)
+    if not contexts:
+        return None
+    return {
+        **first,
+        "id": case_id,
+        "user_input": " | ".join(queries) if queries else first["user_input"],
+        "retrieved_contexts": contexts,
+        "retrieved_context_ids": context_ids,
+        "faithfulness_contexts": faithfulness_contexts or first.get("faithfulness_contexts", contexts),
+        "retrieval_mode": retrieval_mode,
+    }
+
+
+def _select_unique_cases(samples: list[dict], requested: int) -> tuple[list[dict], int]:
+    """Select deterministic representatives from distinct authored case IDs."""
+    groups: dict[str, list[dict]] = {}
+    for sample in samples:
+        case_id = str(sample.get("unique_case_id") or sample.get("id"))
+        groups.setdefault(case_id, []).append(sample)
+    case_ids = sorted(groups)
+    if not case_ids:
+        return [], 0
+    count = min(requested, len(case_ids))
+    selected_ids = [case_ids[(index * len(case_ids)) // count] for index in range(count)]
+    selected: list[dict] = []
+    for index, case_id in enumerate(selected_ids):
+        candidates = sorted(groups[case_id], key=lambda row: (
+            str(row.get("variant", "")), int(row.get("repeat", 1)), str(row.get("id", ""))))
+        # Rotate representatives so a multi-variant experiment is not sampled
+        # exclusively from whichever variant sorts first.
+        selected.append(candidates[index % len(candidates)])
+    return selected, len(case_ids)
+
+
 def _saved_outputs(source: str, run_id: str, data_dir: Path) -> tuple[list[dict], str, str]:
     """Return saved model outputs and pinned corpus/retrieval identities."""
     outputs: list[dict] = []
@@ -186,9 +304,12 @@ def _saved_outputs(source: str, run_id: str, data_dir: Path) -> tuple[list[dict]
             corpus_hashes.add(state["corpus_sha256"])
         for path in sorted((folder / "research").glob("*.json")):
             output = _json(path)
-            if output.get("ragas_eligible") is not True:
+            contract = _ragas_trace_contract(output)
+            if contract is None:
                 continue
-            outputs.append({"output": output, "snapshot": output.get("snapshot", {}), "expected": {}, "case_id": path.stem})
+            outputs.append({"output": output, "snapshot": output.get("snapshot", {}), "expected": {},
+                            "case_id": path.stem, "base_case_id": path.stem,
+                            "variant": "C2", "repeat": 1, "trace_contract": contract})
     elif source == "multiagent":
         if len(run_id) != 32 or any(ch not in "0123456789abcdef" for ch in run_id):
             raise ValueError("Invalid multi-agent run ID")
@@ -199,10 +320,13 @@ def _saved_outputs(source: str, run_id: str, data_dir: Path) -> tuple[list[dict]
         if info.get("sha256"):
             corpus_hashes.add(info["sha256"])
         for output in run.get("outputs", []):
-            if output.get("config") != "C2" or output.get("ragas_eligible") is not True:
+            contract = _ragas_trace_contract(output)
+            if output.get("config") != "C2" or contract is None:
                 continue
             outputs.append({"output": output, "snapshot": output.get("snapshot", {}), "expected": {},
-                            "case_id": output.get("case_id", "case")})
+                            "case_id": output.get("case_id", "case"),
+                            "base_case_id": output.get("case_id", "case"),
+                            "variant": "C2", "repeat": 1, "trace_contract": contract})
     elif source == "capstone":
         from app.capstone_ledger import report_path
         try:
@@ -216,13 +340,17 @@ def _saved_outputs(source: str, run_id: str, data_dir: Path) -> tuple[list[dict]
         for row in report.get("rows", []):
             output = row.get("output") or {}
             variant = str(row.get("variant", ""))
-            if (output.get("config") != "C2" and not variant.startswith("C2:")) or output.get("ragas_eligible") is not True:
+            contract = _ragas_trace_contract(output)
+            if (output.get("config") != "C2" and not variant.startswith("C2:")) or contract is None:
                 continue
             if output.get("corpus_sha256"):
                 corpus_hashes.add(output["corpus_sha256"])
             outputs.append({"output": output, "snapshot": row.get("snapshot", {}),
                             "expected": row.get("expected", {}),
-                            "case_id": f"{row.get('case_id', 'case')}-r{row.get('repeat', 1)}-{variant}"})
+                            "case_id": f"{row.get('case_id', 'case')}-r{row.get('repeat', 1)}-{variant}",
+                            "base_case_id": row.get("case_id", "case"),
+                            "variant": variant, "repeat": row.get("repeat", 1),
+                            "trace_contract": contract})
     else:
         raise ValueError("source must be c2_portfolio, multiagent, or capstone")
 
@@ -237,10 +365,18 @@ def _saved_outputs(source: str, run_id: str, data_dir: Path) -> tuple[list[dict]
                     mode = passage.get("retrieval_mode")
                     if mode in {"offline", "neural"}:
                         modes.add(mode)
-        samples.extend(_trace_samples(output, row["snapshot"], row["expected"], row["case_id"]))
+        sample = _decision_sample(output, row["snapshot"], row["expected"], row["case_id"])
+        if sample:
+            sample.update({
+                "trace_contract": row.get("trace_contract", "native"),
+                "unique_case_id": row.get("base_case_id", row["case_id"]),
+                "variant": row.get("variant", "C2"),
+                "repeat": row.get("repeat", 1),
+            })
+            samples.append(sample)
 
     if not samples:
-        raise ValueError("This saved run has no newly captured, usable C2 search_policy traces for RAGAS")
+        raise ValueError("This saved run has no usable, corpus-validated C2 search_policy traces for RAGAS")
     if len(corpus_hashes) > 1:
         raise ValueError("The saved run contains multiple policy corpus fingerprints")
     current_corpus = corpus_info()["sha256"]
@@ -275,16 +411,17 @@ async def _benchmark_recall_at_5(mode: str) -> tuple[float, int]:
     return sum(scores) / len(scores), len(scores)
 
 
-def evaluate_saved_run(source: str, run_id: str, max_examples: int, *, api_key: str, model: str,
-                       base_url: str | None = None, data_dir: str | Path = "data") -> dict:
-    """Evaluate only newly captured, RAGAS-eligible traces from a saved run."""
+def evaluate_saved_run(source: str, run_id: str, max_examples: int, *, api_key: str | None, model: str,
+                       base_url: str | None = None, data_dir: str | Path = "data",
+                       backend: str = "openrouter") -> dict:
+    """Evaluate native or strictly validated legacy C2 traces from a saved run."""
     samples, mode, corpus_hash = _saved_outputs(source, run_id, Path(data_dir))
     if not 1 <= max_examples <= 50:
         raise ValueError("max_examples must be between 1 and 50")
     population = len(samples)
-    if population > max_examples:
-        samples = [samples[(i * population) // max_examples] for i in range(max_examples)]
-    scores = asyncio.run(_evaluate(samples, model, api_key, base_url, include_recall_at_5=False))
+    samples, unique_population = _select_unique_cases(samples, max_examples)
+    scores = asyncio.run(_evaluate(samples, model, api_key, base_url,
+                                   include_recall_at_5=False, backend=backend))
     recall_at_5, benchmark_count = asyncio.run(_benchmark_recall_at_5(mode))
     scores["recall_at_5"] = round(recall_at_5, 6)
     return {
@@ -292,14 +429,21 @@ def evaluate_saved_run(source: str, run_id: str, max_examples: int, *, api_key: 
         "run_id": run_id,
         "executed_at_utc": datetime.now(timezone.utc).isoformat(),
         "model": model,
+        "judge_backend": backend,
         "examples": len(samples),
         "available_trace_examples": population,
+        "available_unique_cases": unique_population,
+        "selected_unique_case_ids": [row.get("unique_case_id") for row in samples],
+        "native_trace_examples": sum(row.get("trace_contract") == "native" for row in samples),
+        "legacy_validated_trace_examples": sum(
+            row.get("trace_contract") == "legacy_validated" for row in samples
+        ),
         "retrieval_benchmark_queries": benchmark_count,
         "retrieval_mode": mode,
         "corpus_sha256": corpus_hash,
         "metrics": scores,
         "evaluation_mode": "manual",
-        "label_note": "Faithfulness and noise sensitivity compare saved C2 answers against all successful policy, market, company, dated-web, and strategy-check observations captured in the run. Context precision/recall use the per-query policy retrieval passages and the run's expected strategy labels. The derived unsupported-evidence rate (1 - faithfulness) is not a verified factual-error rate; missing or failed evidence calls cannot support a claim. Recall@5 uses the labeled retrieval development set and the run's current corpus/retrieval mode; labels are author-mapped and pending independent review.",
+        "label_note": "Faithfulness and noise sensitivity compare saved C2 answers against all successful policy, market, company, dated-web, and strategy-check observations captured in the run. Context precision/recall use the per-query policy retrieval passages and the run's expected strategy labels. Legacy traces are accepted only after validating their saved query, passages, answer inputs and corpus fingerprint; the original experiment artifact is not modified. The derived unsupported-evidence rate (1 - faithfulness) is not a verified factual-error rate; missing or failed evidence calls cannot support a claim. Recall@5 uses the labeled retrieval development set and the run's current corpus/retrieval mode; labels are author-mapped and pending independent review.",
     }
 
 
@@ -316,6 +460,22 @@ def _write_status(source: str, run_id: str, data_dir: str | Path, value: dict) -
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
     temporary.replace(path)
+
+
+def _judge_config() -> tuple[str, str | None, str, str]:
+    """Resolve the same OpenRouter/Codex judge configuration for manual and live scoring."""
+    backend = os.getenv("AEGIS_RAGAS_BACKEND", "openrouter").strip()
+    if backend not in {"openrouter", "codex_cli"}:
+        raise ValueError("AEGIS_RAGAS_BACKEND must be openrouter or codex_cli")
+    if backend == "codex_cli":
+        model = os.getenv("AEGIS_RAGAS_CODEX_MODEL") or os.getenv("AEGIS_CODEX_MODEL", "codex-default")
+        return backend, None, model, ""
+    api_key = os.getenv("AEGIS_RAGAS_API_KEY") or os.getenv("OPENROUTER_API_KEY")
+    if not api_key:
+        raise RuntimeError("RAGAS judge API key is not configured")
+    model = os.getenv("AEGIS_RAGAS_MODEL") or os.getenv("OPENROUTER_MODEL", "openai/gpt-4.1-mini")
+    base_url = os.getenv("AEGIS_RAGAS_BASE_URL", "https://openrouter.ai/api/v1")
+    return backend, api_key, model, base_url
 
 
 def _run_live_queue(source: str, run_id: str, max_examples: int, data_dir: str) -> None:
@@ -348,12 +508,9 @@ def _run_live_queue(source: str, run_id: str, max_examples: int, data_dir: str) 
                 "source": source, "run_id": run_id, "scored_examples": len(scored_ids),
                 "available_trace_examples": available_count, "max_examples": max_examples,
                 "updated_at_utc": datetime.now(timezone.utc).isoformat()})
-            api_key = os.getenv("AEGIS_RAGAS_API_KEY") or os.getenv("OPENROUTER_API_KEY")
-            if not api_key:
-                raise RuntimeError("RAGAS judge API key is not configured")
-            model = os.getenv("AEGIS_RAGAS_MODEL") or os.getenv("OPENROUTER_MODEL", "openai/gpt-4.1-mini")
-            base_url = os.getenv("AEGIS_RAGAS_BASE_URL", "https://openrouter.ai/api/v1")
-            scores = asyncio.run(_evaluate(batch, model, api_key, base_url, include_recall_at_5=False))
+            backend, api_key, model, base_url = _judge_config()
+            scores = asyncio.run(_evaluate(batch, model, api_key, base_url,
+                                           include_recall_at_5=False, backend=backend))
             previous_count = len(scored_ids)
             total_count = previous_count + len(batch)
             prior_scores = prior.get("metrics", {})
@@ -381,9 +538,14 @@ def _run_live_queue(source: str, run_id: str, max_examples: int, data_dir: str) 
                 benchmark_count = prior.get("retrieval_benchmark_queries", 0)
             metrics["recall_at_5"] = round(recall, 6)
             report = {"source": source, "run_id": run_id, "executed_at_utc": datetime.now(timezone.utc).isoformat(),
-                "model": model, "examples": total_count, "available_trace_examples": max(available_count, total_count),
+                "model": model, "judge_backend": backend, "examples": total_count,
+                "available_trace_examples": max(available_count, total_count),
                 "metrics": metrics, "evaluation_mode": "live", "scored_trace_ids": sorted(scored_ids | {row["id"] for row in batch}),
                 "retrieval_benchmark_queries": benchmark_count,
+                "retrieval_mode": next(
+                    (row.get("retrieval_mode") for row in batch if row.get("retrieval_mode")),
+                    prior.get("retrieval_mode"),
+                ),
                 "label_note": "Live bounded sample: RAGAS scores newly captured eligible C2 traces during the simulation. Recall@5 uses the labeled retrieval development set; it is not a per-simulation trace metric."}
             report_path_value.parent.mkdir(parents=True, exist_ok=True)
             temporary = report_path_value.with_suffix(".tmp")
@@ -452,13 +614,9 @@ def _auto_evaluate(source: str, run_id: str, max_examples: int, data_dir: str) -
     try:
         _write_status(source, run_id, data_dir, {"status": "RUNNING", "source": source, "run_id": run_id,
             "started_at_utc": datetime.now(timezone.utc).isoformat()})
-        api_key = os.getenv("AEGIS_RAGAS_API_KEY") or os.getenv("OPENROUTER_API_KEY")
-        if not api_key:
-            raise RuntimeError("RAGAS judge API key is not configured")
-        model = os.getenv("AEGIS_RAGAS_MODEL") or os.getenv("OPENROUTER_MODEL", "openai/gpt-4.1-mini")
-        base_url = os.getenv("AEGIS_RAGAS_BASE_URL", "https://openrouter.ai/api/v1")
+        backend, api_key, model, base_url = _judge_config()
         report = evaluate_saved_run(source, run_id, max_examples, api_key=api_key, model=model,
-                                    base_url=base_url, data_dir=data_dir)
+                                    base_url=base_url, data_dir=data_dir, backend=backend)
         report["evaluation_mode"] = "automatic"
         report_path_value = evaluation_path(source, run_id, data_dir)
         report_path_value.parent.mkdir(parents=True, exist_ok=True)

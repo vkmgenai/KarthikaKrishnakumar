@@ -298,7 +298,17 @@ kill PROCESS_ID
 
 Do not use broad process-killing commands.
 
-## 15. Common problems
+## 15. Optional Prometheus and Grafana dashboards
+
+With Docker Desktop running, start the monitoring stack (or the full Compose stack) from the project directory:
+
+```bash
+docker compose up -d prometheus grafana
+```
+
+Open Prometheus at `http://127.0.0.1:9090` and Grafana at `http://127.0.0.1:3000`. Grafana uses username `admin` and the private `AEGIS_GRAFANA_PASSWORD` generated in `.env`. **AegisTrade AI - Operations** shows runtime health. **AegisTrade AI - Capstone Evaluation** reads retained E1–E4 reports through Prometheus and shows architecture, security, memory, ablation, latency, cost and RAGAS summaries without making model calls. Case traces and hashes remain in the Streamlit Capstone Evaluation ledger.
+
+## 16. Common problems
 
 | Problem | Cause | Resolution |
 |---|---|---|
@@ -313,7 +323,7 @@ Do not use broad process-killing commands.
 | NSE preparation fails | Source/network limitation | Retry later or continue with the synthetic dataset for the software demo. |
 | macOS blocks a command | Terminal/developer-tool permission issue | Install command-line tools and approve only the required local executable in macOS settings. |
 
-## 16. Update an existing installation
+## 17. Update an existing installation
 
 Stop the running application. From the outer cloned repository:
 
@@ -326,7 +336,7 @@ bash scripts/start_unix.sh
 
 `git pull --ff-only` avoids silently creating an unexpected merge. Do not run destructive Git cleanup commands if your friend has local work.
 
-## 17. Safety and hand-off checklist
+## 18. Safety and hand-off checklist
 
 Before considering the setup complete, verify:
 
@@ -339,7 +349,7 @@ Before considering the setup complete, verify:
 - [ ] No service is bound to `0.0.0.0` or exposed through router port forwarding.
 - [ ] The user knows that results are historical research outputs, not investment advice or guaranteed profitability.
 
-## 18. Recommended first demonstration
+## 19. Recommended first demonstration
 
 1. Start with synthetic/offline data and no external inference.
 2. Show **Market Data**, **Overview** and **Policy Knowledge**.

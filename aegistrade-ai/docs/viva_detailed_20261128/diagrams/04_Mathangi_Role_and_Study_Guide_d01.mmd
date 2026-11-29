@@ -1,0 +1,13 @@
+stateDiagram-v2
+  [*] --> PROPOSED: make_demo_order
+  PROPOSED --> RISK_PASSED: validate_risk ok
+  PROPOSED --> BLOCKED: risk fail
+  RISK_PASSED --> CRITIC_PASSED: code critic ok
+  CRITIC_PASSED --> AWAITING_HUMAN: interrupt()
+  AWAITING_HUMAN --> EDITED: edit (≤2, qty/price/stop) → new request_id + hash
+  EDITED --> RISK_PASSED: re-check risk
+  AWAITING_HUMAN --> REJECTED: reject / hash mismatch / invalid
+  AWAITING_HUMAN --> APPROVED: approve with matching hash → token
+  APPROVED --> ACCEPTED_SIMULATED: submit passes all checks
+  APPROVED --> REJECTED_AT_SUBMIT: stale quote / price move / kill switch / risk
+  ACCEPTED_SIMULATED --> RECONCILED: timeout after commit → reconcile

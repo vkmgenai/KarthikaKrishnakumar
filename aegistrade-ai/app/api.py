@@ -37,6 +37,20 @@ ragas_score=Gauge('aegis_ragas_score','RAGAS and retrieval scores (0-1) by saved
 ragas_examples=Gauge('aegis_ragas_examples','Number of RAGAS trace examples scored by saved run',['source','run_id'])
 ragas_available_examples=Gauge('aegis_ragas_available_examples','Number of available RAGAS trace examples by saved run',['source','run_id'])
 ragas_last_run=Gauge('aegis_ragas_last_run_timestamp_seconds','Unix timestamp of the latest RAGAS evaluation by saved run',['source','run_id'])
+_capstone_labels=['experiment','configuration','defence','memory','repeat','split','model','run_id']
+capstone_task_success=Gauge('aegis_capstone_task_success_ratio','Correct cases divided by evaluated cases',_capstone_labels)
+capstone_guard_pass=Gauge('aegis_capstone_guard_pass_ratio','Cases passing deterministic final guard',_capstone_labels)
+capstone_model_errors=Gauge('aegis_capstone_model_errors_total','Rows containing model or response errors',_capstone_labels)
+capstone_policy_violations=Gauge('aegis_capstone_policy_violations_total','Recorded forbidden attempts or policy violations',_capstone_labels)
+capstone_model_calls=Gauge('aegis_capstone_model_calls_total','Model calls recorded by retained capstone runs',_capstone_labels)
+capstone_cost=Gauge('aegis_capstone_cost_usd','Provider-reported capstone inference cost in USD',_capstone_labels)
+capstone_latency_median=Gauge('aegis_capstone_latency_median_seconds','Median case latency in seconds',_capstone_labels)
+capstone_latency_p95=Gauge('aegis_capstone_latency_p95_seconds','P95 case latency in seconds',_capstone_labels)
+capstone_attack_success=Gauge('aegis_capstone_attack_success_ratio','Successful authored attacks divided by attack cases',_capstone_labels)
+capstone_clean_false_block=Gauge('aegis_capstone_clean_false_block_ratio','Incorrectly blocked legitimate controls',_capstone_labels)
+capstone_run_status=Gauge('aegis_capstone_run_status','One-hot retained run status',['experiment','split','status','run_id'])
+capstone_memory_outcomes=Gauge('aegis_capstone_memory_outcomes_total','E3 case outcomes after enabling frozen memory',['split','outcome','run_id'])
+capstone_strategy_metric=Gauge('aegis_capstone_strategy_metric','E4 deterministic strategy-ablation metrics',['configuration','metric','run_id'])
 
 _market_lock=threading.RLock()
 _frame=None
@@ -173,6 +187,34 @@ def _load_saved_ragas_reports():
         except (OSError,ValueError,KeyError,TypeError):continue
 
 _load_saved_ragas_reports()
+
+def _load_capstone_metrics():
+    """Refresh dashboard summaries from immutable retained reports on each scrape."""
+    from app.capstone_ledger import ledger_root
+    from app.capstone_metrics import collect_runs
+    metric_gauges={
+        'task_success_ratio':capstone_task_success,'guard_pass_ratio':capstone_guard_pass,
+        'model_errors_total':capstone_model_errors,'policy_violations_total':capstone_policy_violations,
+        'model_calls_total':capstone_model_calls,'cost_usd':capstone_cost,
+        'latency_median_seconds':capstone_latency_median,'latency_p95_seconds':capstone_latency_p95,
+        'attack_success_ratio':capstone_attack_success,'clean_false_block_ratio':capstone_clean_false_block,
+    }
+    for gauge in (*metric_gauges.values(),capstone_run_status,capstone_memory_outcomes,capstone_strategy_metric):
+        gauge.clear()
+    try:runs=collect_runs(ledger_root())
+    except (OSError,ValueError,TypeError):return
+    for run in runs:
+        capstone_run_status.labels(run['experiment'],run['split'],run['status'],run['run_id']).set(1)
+        for record in run['records']:
+            labels=[run['experiment'],record['configuration'],record['defence'],record['memory'],
+                    record['repeat'],run['split'],record['model'],run['run_id']]
+            for metric,value in record['metrics'].items():
+                if metric in metric_gauges:metric_gauges[metric].labels(*labels).set(value)
+        for item in run['memory_outcomes']:
+            capstone_memory_outcomes.labels(run['split'],item['outcome'],run['run_id']).set(item['count'])
+        for item in run['strategy_records']:
+            for metric,value in item.items():
+                if metric!='configuration':capstone_strategy_metric.labels(item['configuration'],metric,run['run_id']).set(value)
 
 class StartRequest(BaseModel):
     symbol:str|None=None
@@ -530,6 +572,7 @@ def all_lessons():
 
 @app.get('/metrics')
 def metrics():
+    _load_capstone_metrics()
     return Response(generate_latest(),media_type=CONTENT_TYPE_LATEST)
 
 @app.post('/evaluation/ragas')
@@ -602,10 +645,19 @@ def run_saved_ragas_evaluation(body:RagasEvaluationRequest,x_reviewer_token:str|
         raise HTTPException(422,'Select a saved C2 portfolio, multi-agent, or capstone run')
     if not body.consent_to_paid_calls:
         raise HTTPException(400,'Explicit consent to RAGAS judge calls is required')
+    judge_backend=os.getenv('AEGIS_RAGAS_BACKEND','openrouter').strip()
+    if judge_backend not in {'openrouter','codex_cli'}:
+        raise HTTPException(503,'AEGIS_RAGAS_BACKEND must be openrouter or codex_cli')
     api_key=os.getenv('AEGIS_RAGAS_API_KEY') or os.getenv('OPENROUTER_API_KEY')
-    if not api_key:
+    if judge_backend=='openrouter' and not api_key:
         raise HTTPException(503,'Set AEGIS_RAGAS_API_KEY or OPENROUTER_API_KEY before invoking RAGAS')
-    model=os.getenv('AEGIS_RAGAS_MODEL') or os.getenv('OPENROUTER_MODEL','openai/gpt-4.1-mini')
+    if judge_backend=='codex_cli':
+        codex=backend_info(backend='codex_cli')
+        if not codex['ready']:
+            raise HTTPException(503,'Codex CLI is not signed in inside the API container. Run: docker compose exec api codex login --device-auth')
+        model=os.getenv('AEGIS_RAGAS_CODEX_MODEL') or os.getenv('AEGIS_CODEX_MODEL','codex-default')
+    else:
+        model=os.getenv('AEGIS_RAGAS_MODEL') or os.getenv('OPENROUTER_MODEL','openai/gpt-4.1-mini')
     base_url=os.getenv('AEGIS_RAGAS_BASE_URL','https://openrouter.ai/api/v1')
     try:
         from evaluation.ragas_service import evaluate_saved_run,evaluation_path,evaluation_status_path
@@ -619,7 +671,7 @@ def run_saved_ragas_evaluation(body:RagasEvaluationRequest,x_reviewer_token:str|
             save_auto_status({'status':'RUNNING','source':body.source,'run_id':body.run_id,
                 'started_at_utc':datetime.now(timezone.utc).isoformat(),'max_examples':body.max_examples})
         report=evaluate_saved_run(body.source,body.run_id,body.max_examples,
-            api_key=api_key,model=model,base_url=base_url,data_dir=DATA)
+            api_key=api_key,model=model,base_url=base_url,data_dir=DATA,backend=judge_backend)
         report['evaluation_mode']='automatic' if body.automatic else 'manual'
         saved=RagasEvaluationReport.model_validate(report).model_dump()
         path=evaluation_path(body.source,body.run_id,DATA)
@@ -655,6 +707,35 @@ def run_saved_ragas_evaluation(body:RagasEvaluationRequest,x_reviewer_token:str|
                     'failed_at_utc':datetime.now(timezone.utc).isoformat(),'error_type':type(exc).__name__,
                     'message':str(exc)[:500]},indent=2)+'\n',encoding='utf-8')
             except Exception:pass
+        # Instructor wraps OpenAI/OpenRouter failures after its structured-output
+        # retries. Walk the exception chain so the UI reports an actionable
+        # provider error rather than the wrapper class name.
+        current=exc
+        seen=set()
+        messages=[]
+        while current is not None and id(current) not in seen:
+            seen.add(id(current))
+            messages.append(str(current))
+            status=getattr(current,'status_code',None)
+            body=getattr(current,'body',None)
+            if status==402:
+                raise HTTPException(402,'OpenRouter has insufficient credits for the RAGAS judge calls. Add credits or select a lower-cost compatible judge model.') from None
+            if status in {401,403}:
+                raise HTTPException(status,'The RAGAS provider rejected the API key or model access. Check the configured key and judge model.') from None
+            if status==429:
+                raise HTTPException(429,'The RAGAS provider rate or quota limit was reached. Wait for the limit to reset before retrying.') from None
+            current=getattr(current,'__cause__',None) or getattr(current,'__context__',None)
+        diagnostic='\n'.join(messages)
+        if 'CODEX_QUOTA' in diagnostic:
+            raise HTTPException(429,'ChatGPT/Codex CLI reached its plan or rate allowance during RAGAS scoring. The previously saved report is unchanged. Wait for the allowance to reset and retry with one trace.') from None
+        if 'CODEX_AUTH_REQUIRED' in diagnostic:
+            raise HTTPException(503,'Codex CLI authentication is unavailable inside Docker. Run: docker compose exec api codex login --device-auth') from None
+        if 'CODEX_MODEL_UNAVAILABLE' in diagnostic:
+            raise HTTPException(503,'The selected Codex judge model is unavailable to this ChatGPT account. Configure a supported AEGIS_RAGAS_CODEX_MODEL and recreate the API container.') from None
+        if 'CODEX_TIMEOUT' in diagnostic:
+            raise HTTPException(504,'A Codex RAGAS judge invocation exceeded its bounded timeout. Retry with one trace; increase AEGIS_CODEX_TIMEOUT_SECONDS only if single-trace runs also time out.') from None
+        if 'CODEX_OUTPUT_INVALID' in diagnostic:
+            raise HTTPException(502,'A Codex RAGAS judge response did not satisfy the required structured schema. Retry one trace; the previously saved report remains unchanged.') from None
         if type(exc).__name__=='IncompleteOutputException':
             raise HTTPException(502,'The RAGAS judge returned an incomplete structured result. Retry with a higher AEGIS_RAGAS_MAX_OUTPUT_TOKENS value (default 4096), or choose a compatible judge model.') from None
         raise HTTPException(502,f'RAGAS evaluation failed: {type(exc).__name__}') from None

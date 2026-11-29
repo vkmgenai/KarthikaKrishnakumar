@@ -1,0 +1,11 @@
+flowchart TD
+  START([START]) --> plan["plan (supervisor)<br/>objective, steps, budget"]
+  plan --> market["market specialist<br/>tools: market_snapshot, company_evidence<br/>(+ optional search_dated_web)<br/>→ MarketJudgement"]
+  market -- "company INSUFFICIENT / adverse risk" --> STOP(["ResearchStop: blocked,<br/>no further LLM calls"])
+  market --> strategy["strategy specialist<br/>tools: check_strategy, search_policy<br/>→ StrategyJudgement"]
+  strategy --> validate{"validate_strategy (code)<br/>route == approved_route(regime)?<br/>citations present?<br/>action allowed for purpose?"}
+  validate -- "problem and correction_count < 1" --> replan["replan (supervisor)<br/>typed feedback"]
+  replan --> strategy
+  validate -- ok or retry used --> critic["independent critic<br/>tools: check_strategy, search_policy, company_evidence<br/>→ CriticJudgement accept/reason"]
+  critic --> END([END])
+  END --> guard{{"Deterministic final guard (code)<br/>strategy == code route · citations ⊆ observed IDs<br/>critic.accept · one corpus hash · company pack present"}}

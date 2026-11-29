@@ -1,0 +1,13 @@
+%%{init: {"themeVariables": {"fontSize": "22px"}, "flowchart": {"nodeSpacing": 40, "rankSpacing": 60, "padding": 18, "wrappingWidth": 260}}}%%
+flowchart TB
+  PG["C2 portfolio outer graph"]:::orch
+  PG --> ENG["Backtest / portfolio engine<br/>engine.py · c2_portfolio.py"]:::core
+  ENG --> CR["Dated company research<br/>filings · news · web scan"]:::data
+  ENG --> C2G["C2 supervisor graph"]:::orch
+  C2G --> MEM[("Reviewed lessons<br/>lessons.sqlite")]:::data
+  classDef ui fill:#E3F2FD,stroke:#1565C0,stroke-width:2px,color:#0D2B4E
+  classDef api fill:#E8F5E9,stroke:#2E7D32,stroke-width:2px,color:#123
+  classDef orch fill:#FFF3E0,stroke:#E65100,stroke-width:2px,color:#3E1F00
+  classDef tool fill:#E0F7FA,stroke:#00838F,stroke-width:2px,color:#00363A
+  classDef core fill:#FFEBEE,stroke:#C62828,stroke-width:2px,color:#3B0A0A
+  classDef data fill:#F5F5F5,stroke:#424242,stroke-width:2px,color:#111

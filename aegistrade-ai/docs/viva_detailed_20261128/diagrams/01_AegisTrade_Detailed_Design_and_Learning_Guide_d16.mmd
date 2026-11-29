@@ -1,0 +1,10 @@
+flowchart TD
+  RUN["Completed saved run<br/>(C2 portfolio / multi-agent / capstone)"] --> CHK{"Checks: run COMPLETED, C2 only,<br/>single corpus hash = current corpus,<br/>single retrieval mode"}
+  CHK --> EXT["For every successful search_policy call → one sample:<br/>user_input = the agent's query<br/>response = action + strategy + explanation + critic reason<br/>reference = 'Expected strategy … regime … blocked …'<br/>retrieved_contexts = that call's ≤5 policy passages<br/>faithfulness_contexts = ALL successful evidence in the run"]
+  EXT --> SMP["Evenly spaced sample<br/>max_examples 1–50"]
+  SMP --> J["LLM judge (OpenRouter gpt-4.1-mini by default,<br/>or Codex CLI), max tokens 1024–32768"]
+  J --> M1["Faithfulness"] & M2["Context precision"] & M3["Context recall"] & M4["Noise sensitivity"]
+  SMP -.-> BEN["Recall@5 (ID-based, no LLM)<br/>on the 101 labelled benchmark queries<br/>with the run's retrieval mode"]
+  M1 --> H["hallucination_rate = 1 − faithfulness"]
+  M1 & M2 & M3 & M4 & BEN & H --> REP["Report JSON: run_id, model, examples,<br/>available_trace_examples, corpus_sha256, label_note"]
+  REP --> SAVE[("ragas_evaluation.json<br/>beside the run")] --> PROM["Prometheus gauges"] --> GRAF["Grafana panel"]

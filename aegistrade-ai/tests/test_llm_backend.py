@@ -72,7 +72,11 @@ def test_unexpected_tools_and_invalid_output_fail_closed(monkeypatch,envelope,na
     fake_cli(monkeypatch,envelope,native=native)
     c=b.CodexClient()
     with pytest.raises(RuntimeError,match='CODEX_'):c.complete('Return JSON')
-    assert c.calls==1 and c.usage[0]['error']
+    expected_calls=2 if native is None else 1
+    assert c.calls==expected_calls and c.usage[0]['error']
+    if expected_calls==2:
+        assert c.usage[0]['invalid_output_retry_scheduled'] is True
+        assert c.usage[1]['invalid_output_retry_scheduled'] is False
 
 
 def test_quota_failure_counts_attempt_and_never_retries(monkeypatch):
@@ -157,7 +161,7 @@ def test_typed_specialist_output_avoids_nested_json_string(monkeypatch):
     client=b.CodexClient()
     result=client.chat([{'role':'system','content':'Role: critic research specialist\nTask: verify.'}],tool_choice='none')
     assert json.loads(result['content'])==payload
-    assert captured['properties']['content']['anyOf'][0]['type']=='object'
+    assert captured['properties']['content']['type']=='object'
     assert client.usage[0]['response_format']=='typed-specialist-object' and client.calls==1
 
 
@@ -189,7 +193,9 @@ def test_malformed_inner_json_records_stage_without_raw_private_output(monkeypat
     from aegistrade.research_diagnostics import inference_diagnostic
     diag=inference_diagnostic(client.usage,'critic')
     assert diag['invalid_reason']=='Malformed JSON at specialist_content'
-    assert client.calls==1
+    assert client.calls==2
+    assert client.usage[0]['invalid_output_retry_scheduled'] is True
+    assert client.usage[1]['invalid_output_retry_scheduled'] is False
 
 
 def test_fenced_json_is_unwrapped_without_retry_or_content_repair(monkeypatch):

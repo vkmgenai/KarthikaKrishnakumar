@@ -1,0 +1,12 @@
+sequenceDiagram
+  participant G as LangGraph approval node
+  participant H as Human reviewer
+  participant B as AuditBroker (SQLite)
+  G->>H: interrupt(order, payload_hash, research, citations)
+  H-->>G: Command(resume={decision:"approve", payload_hash})
+  G->>G: hash in reply == state hash?
+  G->>B: approve(order) → token (stores hash)
+  G->>B: submit(order, token, quote, quote_time)
+  B->>B: idempotency → kill switch → token/hash → risk → freshness → deviation
+  B-->>G: ACCEPTED_SIMULATED or REJECTED(reason)
+  Note over G,B: timeout after commit → reconcile(request_id), no blind retry

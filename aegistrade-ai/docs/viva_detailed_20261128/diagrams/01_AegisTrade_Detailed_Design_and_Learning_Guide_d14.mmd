@@ -1,0 +1,11 @@
+flowchart LR
+  Q["search_policy(query)<br/>from strategy / critic agent"] --> RW["Query rewrite<br/>controlled alias expansion,<br/>original text kept"]
+  RW --> BM["BM25 (lexical)"]
+  RW --> EMB["MiniLM-L6-v2 embedding<br/>(offline: TF-IDF surrogate)"]
+  EMB --> VS[("Chroma local / Qdrant<br/>cosine")]
+  BM --> RRF["Reciprocal Rank Fusion<br/>Σ 1/(60+rank)"]
+  VS --> RRF
+  RRF --> C12["top-12 candidates<br/>as_of date filter, required IDs pinned"]
+  C12 --> CE["Cross-encoder rerank<br/>ms-marco-MiniLM-L6-v2"]
+  CE --> OUT["top-k passages<br/>id, title, source, date, text,<br/>corpus_sha256"]
+  OUT --> AG["Agent cites only returned IDs<br/>(validated by code)"]
