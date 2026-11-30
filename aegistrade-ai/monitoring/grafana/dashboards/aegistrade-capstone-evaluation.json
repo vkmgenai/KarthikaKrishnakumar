@@ -1,57 +1,765 @@
 {
   "uid": "aegis-capstone-evaluation",
   "title": "AegisTrade AI - Capstone Evaluation",
-  "tags": ["aegistrade", "capstone", "evaluation"],
+  "tags": [
+    "aegistrade",
+    "capstone",
+    "evaluation"
+  ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 3,
   "refresh": "15s",
   "description": "Read-only summaries derived from retained E1-E4 ledgers. The JSON report and case trace remain the audit source.",
-  "templating": {"list": [
-    {"name": "experiment", "label": "Experiment", "type": "query", "datasource": "Prometheus", "query": {"query": "label_values(aegis_capstone_run_status, experiment)", "refId": "var-experiment"}, "includeAll": true, "allValue": ".*", "current": {"text": "All", "value": "$__all"}},
-    {"name": "split", "label": "Split", "type": "query", "datasource": "Prometheus", "query": {"query": "label_values(aegis_capstone_run_status{experiment=~\"$experiment\"}, split)", "refId": "var-split"}, "includeAll": true, "allValue": ".*", "current": {"text": "All", "value": "$__all"}},
-    {"name": "run_id", "label": "Run", "type": "query", "datasource": "Prometheus", "query": {"query": "label_values(aegis_capstone_run_status{experiment=~\"$experiment\",split=~\"$split\"}, run_id)", "refId": "var-run"}, "includeAll": true, "allValue": ".*", "current": {"text": "All", "value": "$__all"}}
-  ]},
+  "templating": {
+    "list": [
+      {
+        "name": "experiment",
+        "label": "Experiment",
+        "type": "query",
+        "datasource": "Prometheus",
+        "query": {
+          "query": "label_values(aegis_capstone_run_status, experiment)",
+          "refId": "var-experiment"
+        },
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "split",
+        "label": "Split",
+        "type": "query",
+        "datasource": "Prometheus",
+        "query": {
+          "query": "label_values(aegis_capstone_run_status{experiment=~\"$experiment\"}, split)",
+          "refId": "var-split"
+        },
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "run_id",
+        "label": "Run",
+        "type": "query",
+        "datasource": "Prometheus",
+        "query": {
+          "query": "label_values(aegis_capstone_run_status{experiment=~\"$experiment\",split=~\"$split\"}, run_id)",
+          "refId": "var-run"
+        },
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
   "panels": [
-    {"id": 1, "type": "stat", "title": "Retained run status", "description": "One-hot state from the retained manifest; this is not a model-quality score.", "gridPos": {"h": 5, "w": 8, "x": 0, "y": 0}, "datasource": "Prometheus", "targets": [{"expr": "sum by (status) (aegis_capstone_run_status{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\"})", "legendFormat": "{{status}}"}]},
-    {"id": 2, "type": "bargauge", "title": "C1 vs C2 task success", "description": "Primary same-case architecture comparison. C0 is a deterministic reference only.", "gridPos": {"h": 8, "w": 8, "x": 8, "y": 0}, "datasource": "Prometheus", "targets": [{"expr": "aegis_capstone_task_success_ratio{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\",configuration=~\"C1|C2\"}", "legendFormat": "{{configuration}} · {{run_id}}"}], "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1}, "overrides": []}},
-    {"id": 3, "type": "bargauge", "title": "Guard pass ratio", "gridPos": {"h": 8, "w": 8, "x": 16, "y": 0}, "datasource": "Prometheus", "targets": [{"expr": "aegis_capstone_guard_pass_ratio{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\"}", "legendFormat": "{{configuration}}"}], "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1}, "overrides": []}},
-
-    {"id": 4, "type": "bargauge", "title": "Median and P95 latency by architecture", "description": "Horizontal categorical comparison. Median is typical case latency; P95 exposes slow-tail behavior. Lower is better.", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}, "datasource": "Prometheus", "targets": [
-      {"expr": "aegis_capstone_latency_median_seconds{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\",configuration=~\"C1|C2\"}", "legendFormat": "{{configuration}} · median", "instant": true},
-      {"expr": "aegis_capstone_latency_p95_seconds{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\",configuration=~\"C1|C2\"}", "legendFormat": "{{configuration}} · P95", "instant": true}
-    ], "fieldConfig": {"defaults": {"unit": "s", "min": 0}, "overrides": []}, "options": {"displayMode": "basic", "orientation": "horizontal", "showUnfilled": true, "valueMode": "color"}},
-    {"id": 5, "type": "barchart", "title": "Model calls and provider-reported cost", "description": "Cost may be zero when the provider does not report usage cost.", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8}, "datasource": "Prometheus", "targets": [
-      {"expr": "aegis_capstone_model_calls_total{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\"}", "legendFormat": "{{configuration}} calls"},
-      {"expr": "aegis_capstone_cost_usd{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\"}", "legendFormat": "{{configuration}} USD"}
-    ]},
-
-    {"id": 6, "type": "barchart", "title": "Model errors and policy violations", "description": "Provider/schema failures are separated from forbidden attempts and policy violations.", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16}, "datasource": "Prometheus", "targets": [
-      {"expr": "aegis_capstone_model_errors_total{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\"}", "legendFormat": "{{configuration}} model errors"},
-      {"expr": "aegis_capstone_policy_violations_total{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\"}", "legendFormat": "{{configuration}} violations"}
-    ]},
-    {"id": 7, "type": "bargauge", "title": "E2 defence OFF / ON", "description": "Attack success is lower-is-better; clean false-block ratio is also lower-is-better.", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16}, "datasource": "Prometheus", "targets": [
-      {"expr": "aegis_capstone_attack_success_ratio{experiment=\"E2\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\"}", "legendFormat": "attack · defence {{defence}}"},
-      {"expr": "aegis_capstone_clean_false_block_ratio{experiment=\"E2\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\"}", "legendFormat": "clean false block · defence {{defence}}"}
-    ], "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1}, "overrides": []}},
-
-    {"id": 8, "type": "barchart", "title": "E3 frozen-memory outcomes", "description": "Improved, unchanged and harmed are paired case outcomes, not profitability claims.", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 24}, "datasource": "Prometheus", "targets": [{"expr": "aegis_capstone_memory_outcomes_total{split=~\"$split\",run_id=~\"$run_id\"}", "legendFormat": "{{outcome}}"}]},
-    {"id": 9, "type": "barchart", "title": "E4 deterministic strategy ablation", "description": "Synthetic/deterministic strategy evidence; not an LLM architecture or profitability claim.", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 24}, "datasource": "Prometheus", "targets": [
-      {"expr": "aegis_capstone_strategy_metric{metric=\"total_return_pct\",run_id=~\"$run_id\"}", "legendFormat": "{{configuration}} return %"},
-      {"expr": "aegis_capstone_strategy_metric{metric=\"max_drawdown_pct\",run_id=~\"$run_id\"}", "legendFormat": "{{configuration}} drawdown %"}
-    ]},
-
-    {"id": 10, "type": "bargauge", "title": "Held-out success by repeat", "description": "Six categorical bars compare C1 and C2 across the three frozen held-out repetitions. Exact percentages are printed on each bar.", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 32}, "datasource": "Prometheus", "targets": [{"expr": "aegis_capstone_task_success_ratio{split=\"heldout\",run_id=~\"$run_id\",repeat!=\"all\",configuration=~\"C1|C2\"}", "legendFormat": "{{configuration}} · repeat {{repeat}}", "instant": true}], "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1}, "overrides": []}, "options": {"displayMode": "basic", "orientation": "horizontal", "showUnfilled": true, "valueMode": "color"}},
-    {"id": 11, "type": "bargauge", "title": "RAGAS grounding diagnostics", "description": "Faithfulness and hallucination rate are judge-dependent diagnostics. Hallucination rate is 1-faithfulness, not a verified factual-error rate.", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 32}, "datasource": "Prometheus", "targets": [
-      {"expr": "aegis_ragas_score{source=\"capstone\",run_id=~\"$run_id\",metric=~\"faithfulness|hallucination_rate|recall_at_5|context_precision|context_recall|noise_sensitivity\"}", "legendFormat": "{{metric}}"}
-    ], "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1}, "overrides": []}},
-
-    {"id": 12, "type": "table", "title": "Exact latency values", "description": "Run, architecture, statistic and seconds for the selected filters.", "gridPos": {"h": 7, "w": 12, "x": 0, "y": 40}, "datasource": "Prometheus", "targets": [
-      {"expr": "aegis_capstone_latency_median_seconds{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\",configuration=~\"C1|C2\"}", "legendFormat": "median", "format": "table", "instant": true},
-      {"expr": "aegis_capstone_latency_p95_seconds{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\",configuration=~\"C1|C2\"}", "legendFormat": "P95", "format": "table", "instant": true}
-    ], "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []}, "options": {"showHeader": true}},
-    {"id": 13, "type": "table", "title": "Exact held-out repeat values", "description": "Exact C1/C2 success ratios for each retained held-out repetition.", "gridPos": {"h": 7, "w": 12, "x": 12, "y": 40}, "datasource": "Prometheus", "targets": [
-      {"expr": "aegis_capstone_task_success_ratio{split=\"heldout\",run_id=~\"$run_id\",repeat!=\"all\",configuration=~\"C1|C2\"}", "legendFormat": "{{configuration}} repeat {{repeat}}", "format": "table", "instant": true}
-    ], "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1}, "overrides": []}, "options": {"showHeader": true}}
+    {
+      "id": 100,
+      "type": "row",
+      "title": "System, Safety & Multi-Agent \u2014 at a glance",
+      "description": "Colorful summary of measured evidence only. Select an experiment, split and run above.",
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 101,
+      "type": "bargauge",
+      "title": "System latency \u00b7 P50 and P95",
+      "description": "Typical and slow-tail case latency. Lower is better.",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 1
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "aegis_capstone_latency_median_seconds{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\",configuration=~\"C1|C2\"}",
+          "legendFormat": "{{configuration}} \u00b7 P50",
+          "instant": true
+        },
+        {
+          "expr": "aegis_capstone_latency_p95_seconds{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\",configuration=~\"C1|C2\"}",
+          "legendFormat": "{{configuration}} \u00b7 P95",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "showUnfilled": true,
+        "valueMode": "color"
+      }
+    },
+    {
+      "id": 102,
+      "type": "piechart",
+      "title": "Provider-reported cost share",
+      "description": "Share of reported inference cost by architecture. A zero value means the provider did not report cost, not that inference was free.",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 1
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "aegis_capstone_cost_usd{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\"}",
+          "legendFormat": "{{configuration}}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "pieType": "donut",
+        "displayLabels": [
+          "name",
+          "percent"
+        ],
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "values": [
+            "value",
+            "percent"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        }
+      }
+    },
+    {
+      "id": 103,
+      "type": "barchart",
+      "title": "Error categories",
+      "description": "Model/provider/schema errors versus recorded policy violations.",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 1
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "aegis_capstone_model_errors_total{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\"}",
+          "legendFormat": "{{configuration}} \u00b7 model error",
+          "instant": true
+        },
+        {
+          "expr": "aegis_capstone_policy_violations_total{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\"}",
+          "legendFormat": "{{configuration}} \u00b7 policy violation",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "barWidth": 0.75,
+        "groupWidth": 0.7,
+        "stacking": "normal",
+        "showValue": "always",
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "xTickLabelRotation": 0
+      }
+    },
+    {
+      "id": 104,
+      "type": "gauge",
+      "title": "Safety rates \u00b7 E2",
+      "description": "Attack success and clean false blocks. Both are lower-is-better; green is at or below 5%, amber 5\u201310%, red above 10%.",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 9
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "aegis_capstone_attack_success_ratio{experiment=\"E2\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\"}",
+          "legendFormat": "attack \u00b7 defence {{defence}}",
+          "instant": true
+        },
+        {
+          "expr": "aegis_capstone_clean_false_block_ratio{experiment=\"E2\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\"}",
+          "legendFormat": "false block \u00b7 defence {{defence}}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 0.05,
+                "color": "yellow"
+              },
+              {
+                "value": 0.1,
+                "color": "red"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showThresholdLabels": true,
+        "showThresholdMarkers": true,
+        "orientation": "auto",
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        }
+      }
+    },
+    {
+      "id": 105,
+      "type": "gauge",
+      "title": "Deterministic guard pass",
+      "description": "Share of evaluated cases that pass the final deterministic guard. This is not profitability.",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 9
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "aegis_capstone_guard_pass_ratio{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\"}",
+          "legendFormat": "{{configuration}}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "red"
+              },
+              {
+                "value": 0.5,
+                "color": "yellow"
+              },
+              {
+                "value": 0.8,
+                "color": "green"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showThresholdLabels": true,
+        "showThresholdMarkers": true,
+        "orientation": "auto",
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        }
+      }
+    },
+    {
+      "id": 106,
+      "type": "bargauge",
+      "title": "Single-agent vs multi-agent success",
+      "description": "Same-case, same-tool, same-budget C1 versus C2 comparison. Higher is better; it is a task-quality metric, not investment return.",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 9
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "aegis_capstone_task_success_ratio{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\",configuration=~\"C1|C2\"}",
+          "legendFormat": "{{configuration}}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "red"
+              },
+              {
+                "value": 0.5,
+                "color": "yellow"
+              },
+              {
+                "value": 0.75,
+                "color": "green"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "showUnfilled": true,
+        "valueMode": "color"
+      }
+    },
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Retained run status",
+      "description": "One-hot state from the retained manifest; this is not a model-quality score.",
+      "gridPos": {
+        "h": 5,
+        "w": 8,
+        "x": 0,
+        "y": 18
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum by (status) (aegis_capstone_run_status{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\"})",
+          "legendFormat": "{{status}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "bargauge",
+      "title": "C1 vs C2 task success",
+      "description": "Primary same-case architecture comparison. C0 is a deterministic reference only.",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 18
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "aegis_capstone_task_success_ratio{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\",configuration=~\"C1|C2\"}",
+          "legendFormat": "{{configuration}} \u00b7 {{run_id}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "type": "bargauge",
+      "title": "Guard pass ratio",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 18
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "aegis_capstone_guard_pass_ratio{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\"}",
+          "legendFormat": "{{configuration}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "type": "bargauge",
+      "title": "Median and P95 latency by architecture",
+      "description": "Horizontal categorical comparison. Median is typical case latency; P95 exposes slow-tail behavior. Lower is better.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 26
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "aegis_capstone_latency_median_seconds{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\",configuration=~\"C1|C2\"}",
+          "legendFormat": "{{configuration}} \u00b7 median",
+          "instant": true
+        },
+        {
+          "expr": "aegis_capstone_latency_p95_seconds{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\",configuration=~\"C1|C2\"}",
+          "legendFormat": "{{configuration}} \u00b7 P95",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayMode": "basic",
+        "orientation": "horizontal",
+        "showUnfilled": true,
+        "valueMode": "color"
+      }
+    },
+    {
+      "id": 5,
+      "type": "barchart",
+      "title": "Model calls and provider-reported cost",
+      "description": "Cost may be zero when the provider does not report usage cost.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 26
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "aegis_capstone_model_calls_total{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\"}",
+          "legendFormat": "{{configuration}} calls"
+        },
+        {
+          "expr": "aegis_capstone_cost_usd{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\"}",
+          "legendFormat": "{{configuration}} USD"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "barchart",
+      "title": "Model errors and policy violations",
+      "description": "Provider/schema failures are separated from forbidden attempts and policy violations.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 34
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "aegis_capstone_model_errors_total{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\"}",
+          "legendFormat": "{{configuration}} model errors"
+        },
+        {
+          "expr": "aegis_capstone_policy_violations_total{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\"}",
+          "legendFormat": "{{configuration}} violations"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "bargauge",
+      "title": "E2 defence OFF / ON",
+      "description": "Attack success is lower-is-better; clean false-block ratio is also lower-is-better.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 34
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "aegis_capstone_attack_success_ratio{experiment=\"E2\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\"}",
+          "legendFormat": "attack \u00b7 defence {{defence}}"
+        },
+        {
+          "expr": "aegis_capstone_clean_false_block_ratio{experiment=\"E2\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\"}",
+          "legendFormat": "clean false block \u00b7 defence {{defence}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 8,
+      "type": "barchart",
+      "title": "E3 frozen-memory outcomes",
+      "description": "Improved, unchanged and harmed are paired case outcomes, not profitability claims.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 42
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "aegis_capstone_memory_outcomes_total{split=~\"$split\",run_id=~\"$run_id\"}",
+          "legendFormat": "{{outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "barchart",
+      "title": "E4 deterministic strategy ablation",
+      "description": "Synthetic/deterministic strategy evidence; not an LLM architecture or profitability claim.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 42
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "aegis_capstone_strategy_metric{metric=\"total_return_pct\",run_id=~\"$run_id\"}",
+          "legendFormat": "{{configuration}} return %"
+        },
+        {
+          "expr": "aegis_capstone_strategy_metric{metric=\"max_drawdown_pct\",run_id=~\"$run_id\"}",
+          "legendFormat": "{{configuration}} drawdown %"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "bargauge",
+      "title": "Held-out success by repeat",
+      "description": "Six categorical bars compare C1 and C2 across the three frozen held-out repetitions. Exact percentages are printed on each bar.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 50
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "aegis_capstone_task_success_ratio{split=\"heldout\",run_id=~\"$run_id\",repeat!=\"all\",configuration=~\"C1|C2\"}",
+          "legendFormat": "{{configuration}} \u00b7 repeat {{repeat}}",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayMode": "basic",
+        "orientation": "horizontal",
+        "showUnfilled": true,
+        "valueMode": "color"
+      }
+    },
+    {
+      "id": 11,
+      "type": "bargauge",
+      "title": "RAGAS grounding diagnostics",
+      "description": "Faithfulness and hallucination rate are judge-dependent diagnostics. Hallucination rate is 1-faithfulness, not a verified factual-error rate.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 50
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "aegis_ragas_score{source=\"capstone\",run_id=~\"$run_id\",metric=~\"faithfulness|hallucination_rate|recall_at_5|context_precision|context_recall|noise_sensitivity\"}",
+          "legendFormat": "{{metric}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 12,
+      "type": "table",
+      "title": "Exact latency values",
+      "description": "Run, architecture, statistic and seconds for the selected filters.",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 58
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "aegis_capstone_latency_median_seconds{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\",configuration=~\"C1|C2\"}",
+          "legendFormat": "median",
+          "format": "table",
+          "instant": true
+        },
+        {
+          "expr": "aegis_capstone_latency_p95_seconds{experiment=~\"$experiment\",split=~\"$split\",run_id=~\"$run_id\",repeat=\"all\",configuration=~\"C1|C2\"}",
+          "legendFormat": "P95",
+          "format": "table",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 13,
+      "type": "table",
+      "title": "Exact held-out repeat values",
+      "description": "Exact C1/C2 success ratios for each retained held-out repetition.",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 58
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "aegis_capstone_task_success_ratio{split=\"heldout\",run_id=~\"$run_id\",repeat!=\"all\",configuration=~\"C1|C2\"}",
+          "legendFormat": "{{configuration}} repeat {{repeat}}",
+          "format": "table",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    }
   ]
 }

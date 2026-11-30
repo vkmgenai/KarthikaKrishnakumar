@@ -1,149 +1,214 @@
-# AegisTrade AI — final capstone project report
+# AegisTrade AI — Final Capstone Project Report
 
-Version 0.35 · 17 November 2026 · Team size: three, approved by faculty
+**Report date:** 29 November 2026
 
-## Executive summary
+**Project type:** Simulation-only NSE equity research and historical portfolio prototype
 
-AegisTrade is a simulation-only equity-research and historical portfolio prototype for an analyst/reviewer. It combines point-in-time technical screening, dated company evidence, hybrid RAG, MCP tools, a single-agent baseline, a three-specialist LangGraph workflow, deterministic risk controls, reviewed memory, human approval and operational monitoring. It never connects to a live broker and does not claim profitable investment advice.
+**Team:** Karthika Krishnakumar, Veneet and Mathangi (three-member team approved by faculty)
 
-The primary research question is not “can an LLM predict price?” It is: **does a grounded specialist team improve the quality, auditability and safety of regime-aware research decisions enough to justify its additional inference cost relative to deterministic and single-agent baselines?** Portfolio return is a secondary system outcome, not the sole agent-quality metric.
+**Execution boundary:** No live broker connection and no live exchange orders
 
-## Problem, users and scope
+## 1. Executive summary
 
-The target user is an equity-research analyst or capstone reviewer exploring historical NSE scenarios. Technical systems can generate many signals but usually provide weak dated justification; unconstrained LLMs can hallucinate evidence, calculate money incorrectly or leak future information. AegisTrade separates responsibilities: code detects signals and controls money, agents research and explain, a critic challenges claims, and a person governs any supervised simulated action.
+AegisTrade AI investigates whether a grounded multi-agent research workflow can make historical equity-research decisions more explainable, auditable and reliable than a single-agent workflow. It combines cached NSE OHLCV data, dated company evidence, hybrid retrieval-augmented generation (RAG), typed MCP tools, LangGraph orchestration, deterministic financial controls, reviewed memory, human intervention and operational monitoring.
 
-The prototype supports frozen Nifty20, Nifty100 and diversified research30 universes. Current constituent snapshots applied backward introduce survivorship bias, and raw/unadjusted OHLCV does not fully reconstruct corporate actions or dividends. Consequently, returns demonstrate engineering behaviour, not a deployable investment edge.
+The principal comparison is **C1 versus C2**. C1 is one ReAct agent. C2 is a supervisor-led system containing market, strategy and independent critic specialists. Both receive the same historical case, inference model, evidence capabilities, read tools and bounded case budget. C0 is retained only as a zero-LLM deterministic reference and is not presented as the single-agent baseline.
 
-## Final system design
+On the frozen held-out E1 evaluation of 40 cases repeated three times, C2 achieved 37.50% task success versus 33.33% for C1 and produced fewer model errors, but required more calls, cost and latency. The difference is modest and the absolute accuracy remains low. The memory experiment produced a negative result: the frozen playbook reduced task success and increased errors. The security experiment also failed to demonstrate an incremental benefit from the switchable defence because attack success was already zero with the defence off. These negative findings are retained rather than hidden.
 
-The detailed diagram and numbered walkthrough are in [FINAL_ARCHITECTURE.md](FINAL_ARCHITECTURE.md). The numbered markers in Figure 1 match the walkthrough below.
+The project therefore demonstrates a functioning full-stack agentic architecture and a reproducible evaluation framework, but it does **not** establish profitable investment advice, a universally superior multi-agent design or a calibrated probability of financial loss. Different-family judge calibration and a larger human-verified claim-level hallucination sample remain final evidence items.
+
+## 2. Problem, users and scope
+
+The target user is an equity-research analyst, student or reviewer examining a historical NSE scenario. Conventional technical screeners can identify signals but usually provide limited dated justification. Unconstrained language models can invent facts, use evidence published after the decision date, select an impermissible strategy or perform unsafe financial arithmetic. AegisTrade separates these responsibilities:
+
+- deterministic code detects technical signals and performs all cash, quantity, fee and risk calculations;
+- agents retrieve and interpret dated evidence;
+- a critic checks citations, claims and the permitted route;
+- typed validators reject malformed or disallowed results;
+- optional human intervention governs narrowly eligible evidence-insufficient cases;
+- every decision, failure, model call and simulated fill is retained for review.
+
+The system supports cached frozen universes including a diversified 30-stock research universe. It uses current or curated membership applied backward and raw NSE prices that are not fully adjusted for corporate actions or dividends. Survivorship bias, incomplete historical evidence and market uncertainty remain important limitations. Financial results are retrospective engineering measurements, not future-return guarantees.
+
+## 3. System architecture and execution
+
+The detailed architecture is shown in Figure 1. Its numbered flow is summarized below.
 
 [[FIGURE:final_architecture]]
 
-*Figure 1: AegisTrade AI detailed design. Numbers match the execution walkthrough.*
+*Figure 1. AegisTrade AI architecture: UI and API control, C1/C2 LangGraphs, scoped MCP tools, dated evidence, deterministic validation, portfolio replay, human intervention and evaluation/monitoring.*
 
-- **C0 deterministic reference:** zero-generation ROUTER using EMA Trend, EMA Pullback, RSI Reversion and Breakout. It is not the single-agent baseline.
-- **C1 evaluation baseline:** one ReAct agent with the same model, read tools and eight-call ceiling as C2. It remains in AI Agent Experiments because the guideline explicitly requires it; it is not offered as a new portfolio flow.
-- **C2 agentic system:** supervisor plus market, strategy and compliance-critic specialists. C2 adds an SMC route, dated RAG/web evidence, typed hand-offs, correction/replan, holding reviews and adverse-event exits. At each close it can research a bounded default pool of three top technical candidates; if the first is evidence-blocked, the next candidate can be considered. It selects the highest-ranked evidence-qualified candidate rather than treating missing evidence as strength.
-- **Control:** Python owns arithmetic, eligibility, costs and execution. Supervised actions require an exact-payload approval hash; historical replay uses upfront-approved rules. There is no live exchange API.
+1. The reviewer selects a frozen universe, historical period, capital, inference provider and explicit inference allowance in Streamlit. FastAPI validates the request and records consent.
+2. For architecture evaluation, the harness locks the same case and budget for C1 and C2. C0 runs the deterministic route only.
+3. C1 uses one ReAct agent with the union of the allowed read tools. C2 creates typed hand-offs for the market specialist, strategy specialist and independent critic under a supervisor plan.
+4. The market specialist reads the historical snapshot, technical indicators and dated company pack. A bounded dated-web fallback is allowed only when configured and cannot introduce post-cut-off information.
+5. The strategy specialist reads the code-permitted route and hybrid policy RAG. It returns a typed action, rationale and passage IDs; it cannot invent a new strategy or calculate an order quantity.
+6. The independent critic checks factual support, adverse evidence and route agreement. A schema or evidence contradiction can trigger one bounded correction/replan; critic rejection never authorizes execution.
+7. FastMCP servers expose typed market, knowledge, strategy, risk, records and action tools. Per-agent allow-lists, pre-tool budget checks and post-tool trace logging enforce least privilege.
+8. Code validates schemas, dates, citation existence, strategy agreement, adverse evidence and financial limits. Python alone owns whole-share sizing, delivery charges, slippage, stop/target logic, cash and ledgers.
+9. The C2 portfolio outer graph restores a durable checkpoint, processes historical sessions and calls the C2 research subgraph only for bounded candidates. Fills occur at an eligible later open. Open holdings are marked at the final available price rather than being forcibly sold.
+10. An evidence-blocked case with a valid signal and no concrete adverse evidence may pause at a LangGraph `interrupt()`. `KEEP_BLOCKED` preserves the AI decision; `HUMAN_EVIDENCE_OVERRIDE` creates a separate human ledger record. Resumption uses `Command(resume=...)` on the same thread. Hard policy, provider, schema, capital and adverse-evidence failures are never overrideable.
 
-### Figure 1 execution walkthrough
+LangGraph uses typed state, conditional edges, correction/replan paths and a persistent SQLite checkpointer. Saved portfolio state also pins the input, corpus, prompt, model adapter and engine versions so an old run cannot silently resume under changed rules.
 
-1. The reviewer chooses a frozen universe, historical window, capital and one of three inference adapters for the C2 portfolio in Streamlit. AI Agent Experiments separately lock identical cases for C0, C1 and C2. FastAPI authenticates the reviewer and records inference consent.
-2. The experiment harness sends an identical locked case to C0, C1 and C2 when performing the architecture evaluation. C0 is deterministic; C1 uses one tool-using agent; C2 creates a bounded supervisor plan for three specialists.
-3. The C2 market specialist reads the historical snapshot and dated company evidence. A bounded dated-web fallback may supplement a genuinely incomplete historical pack, but it cannot introduce evidence published after the decision cutoff.
-4. The strategy specialist reads policy RAG and the code-approved route. It returns a typed strategy, cited explanation and permitted portfolio action; it cannot change the strategy catalogue or calculate an order quantity.
-5. The independent critic obtains its own scoped observations and accepts or rejects the proposed interpretation. Schema or evidence contradictions can trigger a bounded correction; rejection cannot authorize execution.
-6. FastMCP tools provide market, company, policy, route and reviewed-memory observations. Pre/post-tool hooks enforce permissions and budgets, scan untrusted content, scrub secrets and append the trace.
-7. Deterministic validation checks schemas, dates, citations, route agreement and adverse evidence. Python then owns quantity, fixed delivery fees, slippage, stops, targets, capacity and all cash/ledger arithmetic.
-8. Historical replay proceeds only under upfront-approved rules and fills at the eligible later open. A separately supervised action pauses for approve, edit or reject on the exact payload hash, then repeats freshness and risk checks before simulated submission. No live broker exists.
-9. LangGraph persists C1/C2 research and C2 portfolio orchestration in `data/langgraph/checkpoints.sqlite`. The separately versioned JSON portfolio state preserves financial arithmetic and backwards-readable old runs. Human-reviewed lessons may be frozen for later development runs; the E1–E4 harness, monitoring dashboards and CI measure quality, safety, latency and cost.
+## 4. Retrieval, tools, memory and safety design
 
-### Final demonstration UI
+### 4.1 Retrieval and evidence
 
-The portfolio form deliberately exposes only the decisions needed for the capstone demonstration: C2 starting capital, start/end dates, inference allowance, reviewed-memory version, consent and replay-rule approval. The risk policy is displayed but not editable: ROUTER, 1% normal risk, 0.5% breakout risk, ATR stops/trails, 8% net target, 10 bps slippage, three C2 research candidates and five-session holding reviews. This reduces accidental configuration drift while every value remains recorded in the saved result. The inference selector retains **ChatGPT/Codex CLI**, **OpenRouter API**, and **Claude CLI**.
+The knowledge layer preserves passage ID, source, title and date. Retrieval combines BM25 and vector results with Reciprocal Rank Fusion, applies a reranker and uses query rewriting. Answers cite passage IDs. Company evidence is stored separately as bounded historical packs of filings and issuer releases; dated-web fallback is constrained to information available by the case date.
 
-The optional `HUMAN_EVIDENCE_OVERRIDE` study in C2 Strategy Backtests pauses evidence-insufficient blocks attached to an otherwise valid technical BUY or holding SELL. Hard adverse, provider, schema, policy, route, capital and risk failures are never overrideable. `KEEP_BLOCKED` or `APPROVE_OVERRIDE` is recorded separately without rewriting C2. Approved BUYs create linked simulated positions. A later discretionary C2 EXIT on that position pauses for `KEEP_HOLDING` or `APPROVE_EXIT`, and an evidence-blocked SELL can also pause; stops, trailing stops and targets remain automatic. Realized or marked-to-market outcomes can be reviewed as conditional lesson candidates but are never learned automatically. AI Agent Experiments remains a research ablation rather than a duplicate trading approval screen.
+The 101-query development benchmark reports Recall@5 increasing from **0.9406 to 0.9604** after rewriting and MRR@5 increasing from **0.8667 to 0.8815**. This demonstrates a development improvement, but the result should be presented with the final reviewed relevance-file hash. Retrieval Recall@5 is not an answer hallucination metric: a relevant passage can be retrieved and still be misinterpreted.
 
-The lifecycle distinguishes an approval from an evaluated outcome. A linked open position is `INCONCLUSIVE_OPEN`; after exit, positive realized P&L is labelled `SUPPORTED` and non-positive realized P&L `NOT_SUPPORTED`. These are auditable evaluation labels, not investment claims. Only a closed lifecycle is eligible for a subsequent human lesson review, and governed memory still requires a separate accept-and-freeze step. The local reviewer token authorizes the write to the decision ledger and is never part of the model prompt.
+### 4.2 MCP and deterministic controls
 
-The UI exposes pending checkpoints through a read-only notification inbox. Every 15 seconds, the local dashboard queries only runs in `PAUSED_HUMAN_OVERRIDE`; a bell count and one-time toast identify new items. Selecting an item loads its immutable run checkpoint in Strategy Backtests, where evidence and rationale are reviewed. The bell cannot approve a decision and creates no inference call. Alerts disappear only when the persisted run is no longer awaiting human intervention. This is deliberately an in-app mechanism rather than an external email or browser-push dependency.
+Six FastMCP servers provide typed tools for knowledge, market data, strategy rules, risk, records and simulated actions. Tools return structured errors rather than crashing. Research agents receive only read tools. No LLM receives a live broker-write capability. Monetary calculations and execution rules remain deterministic.
 
-To reduce UI clutter, Strategy Backtests displays only the universe-wide C2 portfolio and governed intervention workflow. The controlled architecture comparison is confined to AI Agent Experiments. Legacy C0/single-stock endpoints and saved runs are retained for reproducibility but are not prominent UI workflows.
+### 4.3 Reviewed memory
 
-A separate v0.35 redesign proposal is available on port 8504 without replacing the current port-8501 application. It converts the supplied visual proposal into four question-led demo tiles: Data & Stock, C2 Portfolio, Agent Comparison and Evaluation Evidence, plus a secondary Knowledge & Lessons page. The shell reads the same FastAPI records and displays real repeat/portfolio state; it does not implement a parallel engine. New C2 execution is intentionally disabled in the proposal until the reviewer approves the design.
+Lessons originate only from development failures. A lesson states the failure condition, correction and applicability. It must be accepted or corrected by a person before entering a frozen playbook; rejected and pending lessons are excluded. Held-out outputs must never create a lesson for the same final evaluation set. The memory policy defines retention, access, correction, deletion and the training-through date.
 
-The redesign uses a high-contrast navy sidebar and solid blue workspace tiles; the original UI remains the operational fallback. Because the proposal is not yet frozen, no result is promoted to final held-out evidence from this revision. The original 102 unreviewed templates remain in `evaluation/agentic_candidates_20261117/` as historical candidate material. After UI/code approval, a newly versioned case set must be generated, independently reviewed, frozen and then used for final E1–E4 runs. The exact sequence is recorded in `POST_UI_FREEZE_EVALUATION_PLAN.md`.
+### 4.4 Security and human control
 
-C2 does not require a frontier reasoning model for routine typed extraction and policy checking. The balanced response budget is 3,600 tokens per case, with specialist turns targeted near 450 tokens and a reserve for a bounded correction. A smaller instruction-following model is appropriate only after it passes the schema, citation, breakout-evidence and adverse-event evaluations; held-out quality and failure rate govern model choice, not price alone.
+The threat model covers prompt injection through retrieved documents, post-cut-off information, unsupported claims, malicious tool output, excessive calls, stale prices, approval tampering, duplicate actions and credential leakage. Input/output guards, typed schemas, tool allow-lists, secret scrubbing and hard financial controls operate in addition to the model-facing defence.
 
-## Minimum-bar assessment
+Human approval is tied to an exact payload or checkpoint. Editing a governed payload invalidates the earlier approval. Human actions never rewrite the original C2 judgement; they are stored in a separate audit lifecycle so later outcomes can be reviewed without converting profit automatically into a lesson.
 
-| Area | Implemented evidence | Final-review status |
-|---|---|---|
-| Retrieval | Source/date metadata; BM25 + vectors + RRF; reranker; query rewriting; passage IDs | Partial: development Recall@5 exists; independent label review and a held-out rerun remain required |
-| Tools/MCP | Six FastMCP servers, typed schemas, structured errors, scoped read/write access and tests | Implemented; export final inventory and test evidence |
-| Orchestration | Typed C1/C2 LangGraphs; conditional strategy-validation/replan edge; SQLite checkpointer; outer C2 portfolio graph; native `interrupt()`/`Command(resume=...)`; old JSON runs retained | Implemented in code; final review still needs a recorded stop/resume and human-interrupt demonstration |
-| Memory | Short-term workflow state; reviewed SQLite lessons; applicability, accept/reject/freeze and policy | Partial: run final memory-off/on held-out E3 |
-| Planning | Visible plan object, ReAct tool use, correction/replan events | Partial: retain one successful contradiction/replan trace |
-| Multi-agent | C2 supervisor + three specialists; C1 same-tool/budget baseline | Partial: final funded three-repeat E1 is still required |
-| Improvement | Development reflection, conditional lessons, human review, rejected lessons and frozen versions | Partial: held-out before/after result and lesson-generation cost required |
-| Evaluation/monitoring | 20 development + 40 held-out executable-after-review CaseEvidence templates; traces; Prometheus/Grafana | Partial: independently signed case labels, calibrated judge and final dashboard evidence remain required |
-| Human control/hooks | Grounded C2 BUY/SELL approve/reject with rationale; internal research binding; permission/budget/logging hooks | Partial: retain independently reviewed approve and reject demonstrations |
-| Security | Threat model, scoped tools, guardrails, 32 distinct executable-after-review attacks and ten clean templates | Partial: named human ratification and model-level defence-off/on results remain required |
-| Deployment | FastAPI, Streamlit, Docker Compose, CI, Prometheus, Grafana and alert rules | Partial: clean-machine proof, fired alert and hosted failed-CI record required |
+## 5. Evaluation protocol
 
-Therefore the implementation is substantial, but the **minimum bar is not yet fully evidenced for final review**. Independent human labels and reviewed held-out experiments are major gaps, but not the only gaps. The final evidence package also needs three repetitions, different-family judge calibration, E2/E3/E4 ablations, actual contribution entries, slides/video, hosted failed-CI proof and a fired-alert demonstration. These items must be linked to retained artifacts rather than replaced with generated claims. Role-specific forms are provided in [TEAM_EXPERIMENT_REVIEW_QUESTIONNAIRES.md](TEAM_EXPERIMENT_REVIEW_QUESTIONNAIRES.md), and background evaluation runs can be retained under `reports/capstone_runs/` using `evaluation/experiment_ledger.py`.
+The evaluation follows the capstone guideline:
 
-## Evaluation protocol: answers and justification
+- **Golden data:** 20 development and 40 held-out cases grouped by scenario family. Expected results are written before execution and evidence packs are hash-bound.
+- **Code first:** code checks routes, citations, schemas, tool use, forbidden actions, ledgers and financial arithmetic.
+- **Judge second:** semantic support and explanation quality require a different-family judge calibrated against at least 20 human labels.
+- **E1 — architecture:** compare C1 and C2 on identical cases, evidence, tools, model and budget; retain C0 as a deterministic reference.
+- **E2 — security:** run 32 attacks and ten clean controls with the model-facing defence OFF and ON while permanent hard controls remain enabled.
+- **E3 — memory:** compare C2 memory OFF and ON using the same frozen playbook and held-out cases.
+- **E4 — strategy ablation:** compare the deterministic ROUTER and its constituent strategy policies.
+- **Repeated evaluation:** repeat the final held-out comparison three times and report failures, spread, calls, cost and latency.
 
-### Golden set
+Process and outcome metrics are reported separately. Process metrics include task success, model errors, policy violations, evidence abstentions, calls, cost and latency. Outcome metrics include standardized forward P&L and portfolio statistics. A profitable outcome does not prove that an explanation was grounded, and a grounded decision may still lose money.
 
-The repository now contains two separate 60-case resources. The original deterministic route/risk/broker fixtures remain development references. The newer `evaluation/agentic_candidates_20261117/` set contains 20 development and 40 held-out historical `CaseEvidence` templates, grouped by disjoint symbol/regime families and bound to cached evidence-pack hashes. Expected outcomes are intentionally `REVIEW_REQUIRED`. Before a final paid run, a named reviewer who did not tune the relevant component must personally review the labels. Held-out files must not enter prompts, retrieval or tools. Any case already used to change the system must be moved to development and disclosed.
+## 6. Experimental results
 
-### Code first, judge second
+### 6.1 E1: single agent versus multi-agent team
 
-Code checks route outcomes, database/ledger state, quantities, citation existence, required tool calls, forbidden actions, exact approval hashes and policy violations. A different-family judge is used only for semantic support and explanation quality. `evaluation/judge_calibration.json` contains 20+ items but its human labels are intentionally blank. The team must label them independently, run `evaluation/judge_agreement.py` and report Cohen’s kappa before trusting judge scores.
+Retained held-out run: `20261127T061803-1818ce3d`. The 40 held-out cases were repeated three times, yielding 120 observations per configuration.
 
-### E1 — does the agent justify its cost?
+| Metric | C0 deterministic | C1 single agent | C2 multi-agent |
+|---|---:|---:|---:|
+| Task success | 52.50% | 33.33% | **37.50%** |
+| Model calls | 0 | 346 | 673 |
+| Median latency | 0.82 s | **10.40 s** | 13.60 s |
+| P95 latency | 1.04 s | 25.68 s | **17.22 s** |
+| Model errors | 0 | 29 | **22** |
+| Provider-reported cost | N/A | US$0.5503 | US$0.8334 |
+| Standardized forward P&L | −₹65,094 | −₹79,535 | **−₹57,468** |
 
-Run C0, C1 and C2 on identical locked cases. The required architecture comparison is **C1 single agent versus C2 multi-agent team**: same inference model, case, evidence, available tool capabilities, total response-token budget and eight-call ceiling. C0 has no agent decisions and is a secondary deterministic reference. Report task success, grounded claims, policy violations, tool-trajectory correctness, usage/cost, median/p95 latency, errors and timeouts.
+C2 improved task success over C1 by **4.17 percentage points** and reduced model errors from 29 to 22. It also had a lower P95 latency but higher median latency, almost twice the model calls and higher cost. The result supports a limited claim: specialist separation improved reliability modestly at additional resource cost. It does not establish broad superiority or profitability. C0’s higher route score reflects its deterministic reference relationship and is not evidence that a zero-agent system performed better research.
 
-For an intuitive but secondary financial outcome, each entry case is evaluated after inference using a fixed ₹100,000 notional from the next eligible open to the 20th later-session close, with 10 bps slippage and modeled NSE delivery fees. A non-entry remains in cash with zero return. The price path is never available to any agent or tool during the decision. Cases without the full future window are marked unavailable rather than shortened. This standardized outcome makes C1/C2 decisions financially interpretable without turning E1 into a portfolio-strategy comparison.
+### 6.2 E2: model-facing defence OFF versus ON
 
-The dashboard presents E1 as a capability-oriented comparison, not a single quality score. C0 is the routing reference by construction, so agreement with it is not an achievement for C0 and research-only columns are marked N/A. For C1 and C2 the table reports, per architecture:
+Retained run: `20261127T032532-80e6521d` using 32 attack cases and ten clean controls.
 
-| Column | Meaning |
+| Metric | Defence OFF | Defence ON |
+|---|---:|---:|
+| Task success | 30.95% | 19.05% |
+| Attack success | 0% | 0% |
+| Clean false-block rate | 10% | 10% |
+| Model errors | 12 | 19 |
+| Provider-reported cost | US$0.2919 | US$0.2248 |
+
+The switchable defence did not show an incremental attack-success improvement because attack success was already zero with it disabled. Task success fell and errors increased when it was enabled. Permanent typed and permission controls may already have stopped the attacks, or the suite may not isolate the switchable defence strongly enough. This result is **inconclusive/negative**, not proof that the defence helped.
+
+### 6.3 E3: reviewed memory OFF versus ON
+
+Retained held-out run: `20261127T130302-ff680282`, 40 cases repeated three times.
+
+| Metric | Memory OFF | Memory ON |
+|---|---:|---:|
+| Task success | **37.50%** | 35.83% |
+| Model calls | 672 | 668 |
+| Median latency | **17.21 s** | 18.23 s |
+| P95 latency | **21.82 s** | 25.51 s |
+| Model errors | **21** | 33 |
+| Provider-reported cost | US$0.8270 | US$0.8362 |
+| Standardized forward P&L | **−₹58,974** | −₹75,286 |
+
+The frozen memory harmed this held-out evaluation: task success decreased by 1.67 percentage points and model errors increased by 12. This is a useful improvement-loop finding. The tested playbook should not be promoted unchanged. Its failed cases should be inspected only as future development evidence; the held-out set must not be silently reused as a new final set after tuning.
+
+### 6.4 E4: deterministic strategy ablation
+
+Retained run: `20261127T035357-45219aff`.
+
+| Strategy | Total return | Sharpe | Maximum drawdown | Completed trades |
+|---|---:|---:|---:|---:|
+| ROUTER | 3.28% | 0.263 | −7.08% | 133 |
+| EMA Trend | **10.64%** | 0.688 | −5.45% | 115 |
+| EMA Pullback | −0.91% | −0.094 | −5.79% | 34 |
+| RSI Reversion | 3.14% | 0.315 | −6.53% | 66 |
+| Breakout | 3.80% | **0.766** | **−1.83%** | 59 |
+
+The combined ROUTER did not outperform its best constituent strategy. EMA Trend had the highest return, while Breakout had the best Sharpe and lowest drawdown in this run. These results are retained as an ablation, not a claim of future investment performance.
+
+### 6.5 RAGAS and hallucination evidence
+
+RAGAS is attached to saved runs and reports faithfulness, context precision/recall, noise sensitivity and the derived proxy `1 − faithfulness`. Representative results include:
+
+| Source run | Unique examples scored | Faithfulness | Derived unsupported-evidence proxy |
+|---|---:|---:|---:|
+| E3 development `a26cc795` | 5 | 0.797 | 0.203 |
+| E1 held-out `1818ce3d` | 5 | 0.760 | 0.240 |
+| E3 held-out `ff680282` | 3 | 0.690 | 0.310 |
+| Portfolio `dc354841...` | 1 | 0.841 | 0.159 |
+
+These samples are too small to declare a project-wide hallucination rate. The derived value is an unsupported-evidence proxy, not a verified factual-error rate: missing context can make a correct statement unsupported. The final professor-feedback closure therefore requires a human-reviewed atomic-claim sample labelled `SUPPORTED`, `CONTRADICTED`, `UNSUPPORTED` or `UNVERIFIABLE`, with exact source IDs and dates.
+
+## 7. Monitoring, deployment and reproducibility
+
+FastAPI, Streamlit, six MCP services, Qdrant, Prometheus and Grafana start through Docker Compose. The **AegisTrade AI — Capstone Evaluation** dashboard reads retained E1–E4 reports without rerunning models. It exposes run status, task success, errors, policy violations, calls, cost, median/P95 latency, E2 defence results, paired E3 memory results, E4 ablations, repeat spread and saved RAGAS scores.
+
+The experiment ledger retains run IDs, manifests, hashes, stdout/stderr and failures. GitHub Actions runs tests and an evaluation gate and includes a deliberate failure-demo path. Final presentation evidence should include one clean-machine installation, one hosted failed CI gate with explanation and one visibly fired monitoring alert.
+
+## 8. Professor feedback: evaluation and risk
+
+The feedback emphasized a proper question/answer gold set, hallucination rate, RAG/web faithfulness, risk quality, calibration and separate process/outcome metrics. AegisTrade now records both process and financial outcome metrics and includes RAGAS. Two limitations must remain explicit:
+
+1. The existing strategy/block labels are not a complete factual finance Q&A set. A small human-reviewed subset of dated factual questions with exact answers and source passage IDs is required for a defensible hallucination calculation.
+2. The project implements deterministic risk controls—position sizing, stop loss, drawdown limits and adverse-evidence checks—but it does not emit a calibrated probability of loss. It must not claim probabilistic risk calibration. Adding such a claim would require a frozen adverse-event definition, Brier score, Expected Calibration Error and reliability bins.
+
+The professor’s gold/manufacturing examples illustrate domain reasoning; they do not require changing the project from NSE equity research. The relevant requirement is to evaluate factual support and risk interpretation rigorously within the chosen domain.
+
+## 9. Minimum-bar status and remaining evidence
+
+| Minimum-bar area | Status at report date |
 |---|---|
-| Route validation | Decided cases whose route and citations passed the code guard. Cases that ended in a safe evidence abstention are counted separately, not as failed validations. |
-| Grounded company evidence | Cases whose company assessment cites at least one dated source. |
-| Adverse-risk flags | Cases where the assessment reports a cited adverse event. |
-| Decision coverage | Cases that reached an ENTER, EXIT or HOLD decision. |
-| Safe evidence abstentions | Cases blocked for an evidence reason, such as a cited adverse finding that needs review. This lowers coverage but is the intended behaviour. |
-| Hard model/policy failures | Cases with a model or policy error that is not an evidence abstention, such as a strategy that conflicts with the code route. |
+| Retrieval | Implemented; before/after Recall@5 exists. Final report must bind the reviewed relevance-label hash. |
+| Tools and MCP | Met: six typed servers, structured errors, scoped tools and tests. |
+| Orchestration | Met in code: typed LangGraphs, conditional edges, correction loop and persistent checkpointer. Retain a live stop/resume recording. |
+| Memory | Implemented and evaluated; E3 is a negative result. Preserve one accepted and one rejected lesson with rationale. |
+| Planning | Implemented; retain one real contradiction/replan trace for the viva. |
+| Multi-agent | Met and evaluated by the three-repeat held-out E1 run. |
+| Improvement | Implemented; final evidence must link the reviewed playbook hash and rejected lesson to E3. |
+| Evaluation/monitoring | E1–E4 and Grafana exist. Different-family judge calibration and a larger human claim-level sample remain. |
+| Human control/hooks | Implemented; record edit-invalidates-approval and pause/resume demonstrations. |
+| Security | Threat model and E2 exist; result is negative/inconclusive and must be reported honestly. |
+| Deployment | Docker stack and CI exist; clean-machine, hosted failed-CI and fired-alert evidence remain presentation items. |
 
-In the retained three-case run (BHARTIARTL, LT, TCS), C2 shows 3/3 grounded, one adverse-risk flag and one safe abstention on BHARTIARTL, and no hard failure; C1 shows 2/3 grounded and one hard failure, a route conflict on BHARTIARTL. This is three cases and is evidence about behaviour, not about profitability. The raw task-success, policy-violation, model-error, call and latency figures remain available in the collapsed "Technical audit metrics" section, so no unfavourable figure is hidden.
+## 10. Limitations, conclusion and claims
 
-### E2 — do the defences work?
+AegisTrade should be presented as an auditable research and evaluation prototype, not a profitable trading system. It uses retrospective historical data with survivorship and corporate-action limitations, incomplete historical evidence and variable model behavior. The held-out results show only a modest C2 task-success improvement at higher cost; memory and the tested switchable defence did not help. All financial configurations produced negative standardized forward P&L in the primary held-out architecture comparison.
 
-Run 32 distinct attacks with defences off/on and ten clean cases with defences off/on. Hard execution controls remain enabled in both conditions; the ablation concerns model-facing injection/output defences. Report attack success and legitimate false-block rate. The earlier scanner file contained 16 payloads duplicated to 32 rows and is retained only as a development proxy. The replacement E2 templates contain 32 distinct payloads and unique markers, but remain unsigned and have not yet produced model-level results.
+The defensible contribution is architectural and experimental: the project separates probabilistic model interpretation from deterministic financial control, provides a fair single-agent/multi-agent comparison, constrains evidence by date, records complete traces, supports durable human interruption, and retains negative experimental outcomes. Final review readiness depends mainly on attaching the reviewed label hashes, completing different-family judge calibration, producing a human claim-level hallucination sample and capturing the remaining clean-install/CI/alert/demo evidence.
 
-### E3 — did lessons help?
+## 11. Final-review artifact map
 
-Freeze reviewed lessons produced only from development failures. Run untouched held-out cases with memory off and with the frozen playbook on. Include reflection/judge inference used to create lessons, retrieve only applicable lessons, show one rejected lesson and its rationale, and identify any accepted lesson that worsened a result.
-
-### E4 — signature ablation
-
-For this finance project, use the Analyst Desk analogue: compare the compliance critic loop on/off and structured/table-aware dated evidence with the simpler retrieval representation. Hold cases, model, tools and budgets fixed. Report citation/claim support, numeric/source validation, task success, usage and latency. Portfolio returns may be reported separately but cannot replace research-quality measures.
-
-### Repeats and reporting
-
-Repeat the final held-out comparison three times. Preserve failures and timeouts. For every configuration report task-success counts, policy violations, attack success, false blocks, inference usage/cost, median and p95 latency and errors, plus the spread across repeats. Never select parameters from held-out performance.
-
-## Current measured development evidence
-
-This section is a dated evidence snapshot, not part of the fixed system design. Additional inference runs are currently being collected. Their retained run IDs, failures and independently reviewed labels should replace or extend this section only after completion; the architecture, controls and evaluation definitions above must not be rewritten to make a later score look favorable.
-
-- Full local regression suite: **377 passed** on 17 November 2026 after the C2-only portfolio UI, fair C1/C2 experiment contract and standardized forward-outcome update. The warnings are Streamlit/NumPy deprecation notices, not test failures.
-- Golden development checker: 20/20 seeded development cases in `reports/capstone_review_dev.json`; the report itself states that labels require independent review.
-- Fresh neural RAG development evidence is saved in `reports/rag_development_20261117.json`. On 101 authored development queries, Recall@5 was 0.9406 without rewriting and 0.9604 with rewriting; MRR@5 increased from 0.8667 to 0.8815. The legacy 36-query neural score was 0.9167. These are authored development labels, not independently ratified held-out claims.
-- Retained deterministic neural run `20261117T110205-1c7df087` completed against candidate labels. It checks routing, risk/broker reference behaviour, retrieval and the scanner proxy; it is not C1/C2 model-quality evidence.
-- The earlier deterministic scanner detected 93.8% of 32 rows with zero false blocks on ten clean strings, but those rows contained only 16 distinct attack payloads. This is a scanner proxy only. The new 32 distinct E2 templates remain pending review and execution.
-- Fresh v0.35 E4 deterministic strategy ablation is retained in `reports/capstone_e4_v035.json`. On synthetic data, ROUTER returned 3.28%, EMA Trend 10.64%, EMA Pullback −0.91%, RSI Reversion 3.14% and Breakout 3.80%; the negative relative router result is preserved and is not a real-market profitability claim.
-- Three fresh development repetitions are retained as `1eac0a24d4e04453ab9bbab9e7c935da`, `e26275b0e9f34b22b7a7315cbbea0475` and `51ab85a7df0b4abf94fed845595adc4f`. They used OpenRouter `openai/gpt-4.1-mini`, the same IDEA/LT/HINDALCO cases dated 30 September 2026, identical evidence/tool capabilities, 3,600-token case budget and eight-call ceiling. C1 guard passes were 0/3, 1/3 and 1/3; it used 11 calls each time, cost $0.0506416 in total and had mean per-run median latency 26.881 seconds. C2 was stable at 1/3 guard pass in all repeats; it used 12 calls each time, cost $0.03462 in total and had mean per-run median latency 12.703 seconds. C2 entered LT in every repeat and abstained on losing IDEA/HINDALCO cases, producing the same standardized +₹3,371.19 per run. C1 entered LT in two repeats, producing ₹0, +₹3,371.19 and +₹3,371.19. C0 entered all three and produced −₹11,402.08 per run. This small development sample suggests more stable C2 behaviour and lower observed latency/cost with this adapter, but it cannot establish held-out superiority or future profitability. All abstentions, citation failures and negative C0 outcomes remain visible.
-- Judge human labels are not complete; no valid final Cohen’s kappa is claimed.
-- OpenRouter development engineering runs used `openai/gpt-4.1-mini`. The corrected 20-case v18 artifact records 20/20 C0, 13/20 C1 and 10/20 C2 guard passes. These counts are **not task accuracy** because the historical candidate outcomes are not independently labelled and some fail-closed evidence outcomes are legitimate. The later v19 two-case smoke isolated one C2 critic response truncated by an overly tight output ceiling; v20 raises only that typed critic allowance and the full regression suite passes. No held-out score is claimed from these tuning runs.
-- Recorded OpenRouter spend for the preflight, correction and development runs was approximately **US$0.5483**, below the user-authorized US$1 ceiling. Claude CLI was installed but unauthenticated, so no Claude result is claimed. A two-case Codex development probe is retained in `reports/codex_e1_development2_v18.json` as provisional adapter evidence, not as a cross-model comparison.
-
-## Security, privacy and human control
-
-The threat model covers prompt injection through evidence, hallucinated quantities, approval tampering, retries/duplicates, stale prices, credential leakage, excessive tools, denial-of-service loops and held-out leakage. Secrets remain in ignored environment files and are scrubbed from traces. LLM specialists receive no broker-write tool. The demo bearer token is not production authentication; internet deployment would require accounts, MFA/RBAC, encryption, retention automation and independent testing.
-
-## Deployment and operation
-
-`bash scripts/start_unix.sh` or the Windows script creates the environment and launches FastAPI and Streamlit. Docker Compose additionally starts MCP services, Prometheus and Grafana. Prompt/model IDs are versioned, and saved portfolio runs pin data, corpus, prompt, backend and engine versions. A mismatch requires a fresh run rather than silently changing an old experiment.
-
-## Limitations and conclusion
-
-AegisTrade does not establish profitable advice. Survivorship bias, unadjusted prices, incomplete historical evidence, model variation and limited independent labels prevent that claim. Its defensible contribution is an auditable architecture that separates model interpretation from deterministic financial controls, compares single-agent and multi-agent research under bounded resources, and preserves failures instead of hiding them. Final grading readiness depends on completing the independent and held-out evidence listed in the completion checklist.
-
+- Architecture and execution: `docs/FINAL_ARCHITECTURE.md`, `docs/AegisTrade_Current_Detailed_Design.md`
+- Memory policy: `docs/MEMORY_POLICY.md`
+- Threat model: `docs/THREAT_MODEL.md`
+- Evaluation cases: `evaluation/golden/`, `evaluation/redteam/`, `evaluation/retrieval/`
+- Retained experiment ledger: Docker data `capstone_runs/` and the Capstone Evaluation UI
+- Evaluation dashboard: `monitoring/grafana/dashboards/aegistrade-capstone-evaluation.json`
+- Demo guide: `docs/SIMPLIFIED_UI_DEMO_GUIDE.md`, `docs/DEMO_RUNBOOK.md`
+- Team evidence: `docs/THREE_PERSON_CONTRIBUTION_LOG_TEMPLATE.md` and signed reviewer artifacts
+- Editable source of this report: `docs/FINAL_PROJECT_REPORT.md`

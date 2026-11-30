@@ -73,7 +73,7 @@ def architecture():
 
 def main():
     image=architecture();figures={'final_architecture':image}
-    report=b.build('FINAL_PROJECT_REPORT',figures,'FINAL CAPSTONE PROJECT REPORT',version='0.35.0',document_date='17 November 2026')
+    report=b.build('FINAL_PROJECT_REPORT',figures,'FINAL CAPSTONE PROJECT REPORT',version='1.0.0',document_date='29 November 2026')
     old=b.DOCS;b.DOCS=ROOT
     try:presentation=b.build('FINAL_PRESENTATION_README',{},'FINAL PRESENTATION & DEMO GUIDE',version='0.35.0',document_date='17 November 2026')
     finally:b.DOCS=old
